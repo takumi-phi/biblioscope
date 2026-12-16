@@ -26,6 +26,7 @@ Inspectional Reading Support System（点検読書メモ）
 ## 確認方法
 
 ```
+node tests/all.js       # 以下をすべて実行して結果を一覧
 node tests/smoke.js     # Playwright と Chromium が必要
 node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 node tests/presets.js   # 本のプリセット登録
@@ -40,6 +41,14 @@ node tests/search.js    # 書名検索（Google Booksは模擬応答。実際に
 ## 本の登録（プリセット）
 
 書名・著者・訳者・版・巻を入れて「この本を登録」を押すと、次からは書名欄で選ぶだけで残りが入ります。通信はしません。同じ書名で押すと上書き更新、一覧は「登録した本」から削除できます（メモは消えません）。JSONバックアップ（`books`）に含まれ、読込で復元されます。
+
+本をまとめて登録したいときは、`notes` を空にして `books` だけを入れたJSONを「JSON読込」で取り込めます（既存のメモは変わりません）。
+
+```json
+{"version": 2, "notes": [], "books": [
+  {"book": "大衆の反逆", "author": "オルテガ・イ・ガセット", "translator": "佐々木孝", "edition": "岩波文庫 / 2020", "volume": "", "updated": "2026-12-16T00:00:00.000Z"}
+]}
+```
 
 ## 書名検索
 

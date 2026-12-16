@@ -46,6 +46,13 @@ const pick = async (p, title) => { await p.fill('#book', title); await p.dispatc
   await pick(p, '差異と反復'); await p.fill('#volume', '下'); await p.click('#addPreset');
   ok((await p.textContent('#lookupMsg')).includes('更新しました') && (await p.textContent('#presetCount')) === '(2)', '同じ書名は上書き更新（重複しない）');
 
+  // 別のタブにも反映（storageイベント）
+  const p2 = await ctx.newPage(); p2.on('pageerror', e => errs.push(e.message)); p2.on('dialog', d => d.accept());
+  await p2.goto(url);
+  await p2.fill('#book', '別タブの本'); await p2.click('#addPreset'); await p.waitForTimeout(300);
+  ok((await p.textContent('#presetCount')) === '(3)', '別タブで登録した本がこのタブにも出る');
+  await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('biblioscope.books.v1')).filter(x => x.book !== '別タブの本'); localStorage.setItem('biblioscope.books.v1', JSON.stringify(l)); });
+  await p2.waitForTimeout(300); await p2.close(); await p.reload();
   // 再読込後も残る
   await p.reload();
   ok((await p.textContent('#presetCount')) === '(2)', '再読込後も登録が残る');
@@ -60,7 +67,7 @@ const pick = async (p, title) => { await p.fill('#book', title); await p.dispatc
   await q.goto(url);
   dialogs.length = 0;
   await q.setInputFiles('#file', bk); await q.waitForTimeout(300);
-  ok(dialogs.some(m => m.includes('登録した本 2冊（新規 2冊）')), '読込確認に登録した本の件数');
+  ok(dialogs.some(m => m.includes('登録した本 2冊を読み込みます（新規 2冊')), '読込確認に登録した本の件数');
   ok((await q.textContent('#presetCount')) === '(2)', '空の端末に登録した本も復元');
   await pick(q, '差異と反復');
   ok(await q.inputValue('#volume') === '下', '復元した登録で書誌が入る');
@@ -68,6 +75,25 @@ const pick = async (p, title) => { await p.fill('#book', title); await p.dispatc
   fs.writeFileSync(path.join(tmp, 'v1.json'), JSON.stringify({version: 1, notes: j.notes}));
   await q.setInputFiles('#file', path.join(tmp, 'v1.json')); await q.waitForTimeout(300);
   ok((await q.textContent('#presetCount')) === '(2)', 'booksのないJSONでも登録は消えない');
+  // 本だけのJSON（一括登録用）：既存のメモはそのまま
+  fs.writeFileSync(path.join(tmp, 'books-only.json'), JSON.stringify({version: 2, notes: [], deleted: [], books: [
+    {book: '大衆の反逆', author: 'オルテガ・イ・ガセット', translator: '佐々木孝', edition: '岩波文庫 / 2020', volume: '', updated: '2026-12-16T16:10:00.000Z'},
+    {book: '差異と反復', author: '古い値', updated: '2000-01-01T00:00:00.000Z'},
+  ]}));
+  const notesBefore = await q.locator('#notes article').count();
+  dialogs.length = 0;
+  await q.setInputFiles('#file', path.join(tmp, 'books-only.json')); await q.waitForTimeout(300);
+  ok(dialogs.some(m => m.startsWith('登録した本 2冊を読み込みます（新規 1冊')), '本だけのJSON：確認ダイアログが本の件数だけを示す');
+  ok((await q.textContent('#presetCount')) === '(3)' && await q.locator('#notes article').count() === notesBefore, '本だけのJSON：登録が増え、メモは変わらない');
+  await pick(q, '差異と反復');
+  ok(await q.inputValue('#author') !== '古い値', '本だけのJSON：同じ書名は新しい方を残す');
+  await pick(q, '大衆の反逆');
+  ok(await q.inputValue('#translator') === '佐々木孝' && await q.inputValue('#edition') === '岩波文庫 / 2020', '本だけのJSON：取り込んだ本を選ぶと書誌が入る');
+  // 空のJSON
+  fs.writeFileSync(path.join(tmp, 'empty.json'), JSON.stringify({version: 2, notes: []}));
+  dialogs.length = 0;
+  await q.setInputFiles('#file', path.join(tmp, 'empty.json')); await q.waitForTimeout(300);
+  ok(dialogs.some(m => m.includes('メモも登録した本も入っていません')), '空のJSONは何もしないと知らせる');
   // 壊れた登録データは無視
   await q.evaluate(() => localStorage.setItem('biblioscope.books.v1', JSON.stringify([{book: ''}, 3, null, {book: '有効', author: 5}])));
   await q.reload();
