@@ -40,6 +40,9 @@ button:hover{filter:brightness(.95)}
 #bookResults button{display:block;width:100%;text-align:left;margin:4px 0;padding:7px 10px;font-size:13px}
 #bookResults button span{display:block;font-size:12px;color:var(--muted)}
 details{margin:10px 0}
+#presetList div{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0;font-size:13px}
+#presetList div span{overflow-wrap:anywhere}
+#presetList button{padding:3px 9px;font-size:12px;flex:none}
 .banner{background:var(--soft);color:var(--fg);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:13px}
 .banner[hidden]{display:none}
 .backup{font-size:12px;margin-top:8px}
@@ -60,7 +63,7 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
   <form id="form">
     <div class="grid">
       <div><label for="book">書名 *</label><input id="book" required list="books" placeholder="例：社会システム"><datalist id="books"></datalist>
-        <div class="lookup"><button type="button" id="lookup">書名で検索</button><small id="lookupMsg" class="muted" role="status" aria-live="polite"></small></div>
+        <div class="lookup"><button type="button" id="lookup">書名で検索</button><button type="button" id="addPreset">この本を登録</button><small id="lookupMsg" class="muted" role="status" aria-live="polite"></small></div>
         <div id="bookResults"></div></div>
       <div><label for="author">著者</label><input id="author" placeholder="例：N. ルーマン"></div>
     </div>
@@ -101,6 +104,10 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
     <input type="file" id="file" accept=".json,application/json" hidden style="display:none">
   </div>
   <div id="backup" class="backup muted"></div>
+  <details id="presetBox"><summary><small>登録した本 <span id="presetCount"></span></small></summary>
+    <small>書名・著者・訳者・版・巻を一度登録すると、書名欄で選ぶだけで残りが入ります。JSONバックアップにも含まれます。</small>
+    <div id="presetList"></div>
+  </details>
   <details id="lookupSettings"><summary><small>書名検索の設定</small></summary>
     <small>「書名で検索」は、押したときだけ書名をGoogle Booksに送り、著者・出版社・出版年の候補を表示します。メモの本文は送りません。キーなしでも使えますが、混み合うと上限で失敗します。Google Books APIの無料キーを入れると安定します（キーはこの端末にだけ保存され、バックアップには含まれません）。</small>
     <div class="lookup"><input id="booksKey" aria-label="Google Books APIキー" placeholder="APIキー（任意）" autocomplete="off"><button type="button" id="saveKey">保存</button></div>
@@ -127,6 +134,7 @@ const BACKUP_KEY = 'biblioscope.lastBackup';  // 最終JSONバックアップ日
 const LOCK_NAME = 'biblioscope.store';
 const RESCUE_PREFIX = 'biblioscope.rescue.';  // 壊れたデータの退避先
 const BACKUP_WARN_DAYS = 7;
+const PRESETS_KEY = 'biblioscope.books.v1';   // 本のプリセット [{book, author, translator, edition, volume, updated}]
 const BOOKS_KEY = 'biblioscope.booksApiKey';  // Google Books APIキー（任意・この端末のみ）
 const BOOKS_API = 'https://www.googleapis.com/books/v1/volumes';
 const FIELDS = ['book','author','translator','edition','volume','page','topic','claim','quote','concept','question','connection'];
@@ -388,7 +396,7 @@ function el(tag, text, cls) {
 function render() {
   const books = $('books');
   books.replaceChildren();
-  [...new Set(notes.map(n => n.book))].sort().forEach(b => { const o = el('option'); o.value = b; books.append(o); });
+  [...new Set([...readPresets().map(p => p.book), ...notes.map(n => n.book)])].sort().forEach(b => { const o = el('option'); o.value = b; books.append(o); });
   const q = fold($('search').value.trim());
   const list = notes
     .filter(n => (!$('onlyPriority').checked || n.priority) && FIELDS.some(f => fold(n[f]).includes(q)))
@@ -398,6 +406,7 @@ function render() {
   root.replaceChildren();
   renderBackup();
   renderAlert();
+  renderPresets();
   if (!list.length) { root.append(el('p', '表示するメモはありません。', 'muted')); return; }
   for (const n of list) {
     const card = el('article', undefined, 'note'), h = el('h3', n.book);
@@ -467,12 +476,75 @@ $('form').addEventListener('change', saveDraft);
 $('book').addEventListener('change', () => {
   const b = $('book').value.trim();
   if (!b) return;
+  const preset = readPresets().find(p => p.book === b);
+  if (preset) { // 登録した本：書誌欄をプリセットの内容にそろえる（前の本の著者などを残さない）
+    for (const f of CARRY) if (f !== 'book') $(f).value = preset[f];
+    saveDraft();
+    return;
+  }
   const prev = notes.filter(n => n.book === b).sort((x, y) => y.updated.localeCompare(x.updated))[0];
   if (!prev) return;
   for (const f of CARRY) if (f !== 'book' && !$(f).value.trim()) $(f).value = prev[f];
   saveDraft();
 });
 $('reset').onclick = () => reset();
+
+// ---- 本のプリセット ----------------------------------------------------
+function normalizePreset(p) {
+  if (!p || typeof p !== 'object') return null;
+  const o = {};
+  for (const f of CARRY) o[f] = typeof p[f] === 'string' ? p[f].trim() : '';
+  if (!o.book) return null;
+  o.updated = typeof p.updated === 'string' && !isNaN(Date.parse(p.updated)) ? p.updated : new Date(0).toISOString();
+  return o;
+}
+function readPresets() {
+  try {
+    const a = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
+    return Array.isArray(a) ? a.map(normalizePreset).filter(Boolean) : [];
+  } catch (e) { return []; }
+}
+// 書名ごとに1件。同じ書名は更新日時が新しい方を残す
+function mergePresets(a, b) {
+  const m = new Map();
+  for (const p of [...a, ...b]) { const q = m.get(p.book); if (!q || p.updated > q.updated) m.set(p.book, p); }
+  return [...m.values()].sort((x, y) => x.book.localeCompare(y.book, 'ja'));
+}
+function writePresets(list) {
+  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); return true; }
+  catch (e) { status('本の登録を保存できませんでした', true); return false; }
+}
+function renderPresets() {
+  const list = readPresets(), root = $('presetList');
+  $('presetCount').textContent = '(' + list.length + ')';
+  root.replaceChildren();
+  if (!list.length) { root.append(el('small', 'まだありません。書名などを入れて「この本を登録」を押してください。', 'muted')); return; }
+  for (const p of list) {
+    const row = el('div');
+    const bib = [p.author, p.translator && p.translator + ' 訳', p.edition, p.volume].filter(Boolean).join(' / ');
+    row.append(el('span', p.book + (bib ? '（' + bib + '）' : '')));
+    const del = el('button', '削除');
+    del.type = 'button';
+    del.onclick = () => {
+      if (!confirm('「' + p.book + '」の登録を削除しますか？（メモは消えません）')) return;
+      if (writePresets(readPresets().filter(x => x.book !== p.book))) render();
+    };
+    row.append(del);
+    root.append(row);
+  }
+}
+$('addPreset').onclick = () => {
+  const p = {};
+  for (const f of CARRY) p[f] = $(f).value.trim();
+  if (!p.book) { $('lookupMsg').textContent = '先に書名を入れてください'; $('book').focus(); return; }
+  p.updated = new Date().toISOString();
+  const had = readPresets().some(x => x.book === p.book);
+  if (writePresets(mergePresets(readPresets(), [p]))) {
+    $('lookupMsg').textContent = '「' + p.book + '」を' + (had ? '更新しました' : '登録しました') + '。次からは書名を選ぶだけで入ります';
+    render();
+  }
+};
+window.addEventListener('storage', e => { if (e.key === PRESETS_KEY) render(); });
 
 // ---- 書名検索（押したときだけGoogle Booksへ書名を送る） ---------------
 function getBooksKey() { try { return localStorage.getItem(BOOKS_KEY) || ''; } catch (e) { return ''; } }
@@ -557,7 +629,7 @@ function stamp() { return new Date().toLocaleDateString('sv-SE'); }
 
 $('json').onclick = () => {
   const del = Object.entries(deleted).map(([id, t]) => ({id, deleted: t}));
-  download(JSON.stringify({version: 2, exported: new Date().toISOString(), notes, deleted: del}, null, 2), 'biblioscope-' + stamp() + '.json', 'application/json;charset=utf-8');
+  download(JSON.stringify({version: 2, exported: new Date().toISOString(), notes, deleted: del, books: readPresets()}, null, 2), 'biblioscope-' + stamp() + '.json', 'application/json;charset=utf-8');
   try { localStorage.setItem(BACKUP_KEY, new Date().toISOString()); } catch {}
   render();
 };
@@ -625,7 +697,12 @@ $('file').onchange = async () => {
     if (removed) msg += ' · 削除 ' + removed + '件（バックアップ側の削除記録）';
     if (blocked) msg += '\n削除済みのため復活させないメモ ' + blocked + '件';
     if (bad.length) msg += '\n壊れていて読めないメモ ' + bad.length + '件（スキップ）';
+    const inBooks = Array.isArray(data.books) ? data.books.map(normalizePreset).filter(Boolean) : [];
+    const cur = readPresets(), curNames = new Set(cur.map(p => p.book));
+    const newBooks = inBooks.filter(p => !curNames.has(p.book)).length;
+    if (inBooks.length) msg += '\n登録した本 ' + inBooks.length + '冊（新規 ' + newBooks + '冊）';
     if (!confirm(msg + '\n\n取り込みますか？')) return;
+    if (inBooks.length) writePresets(mergePresets(cur, inBooks));
     ({notes, deleted} = r);
     persist();
     render();
