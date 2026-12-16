@@ -29,6 +29,7 @@ Inspectional Reading Support System（点検読書メモ）
 node tests/smoke.js     # Playwright と Chromium が必要
 node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 node tests/presets.js   # 本のプリセット登録
+node tests/sync.js      # iPhoneとiPadをJSONで往復同期
 node tests/search.js    # 書名検索（Google Booksは模擬応答。実際には通信しない）
 ```
 
@@ -47,6 +48,16 @@ node tests/search.js    # 書名検索（Google Booksは模擬応答。実際に
 - 送るのは書名（と、設定していればAPIキー）だけ。メモの本文は送りません。押さない限り通信しません。
 - Google Books は訳者を著者と区別しないため、訳者が著者欄に入ることがあります。
 - キーなしでも動きますが、キーなしの利用枠は全利用者で共有のため、上限で失敗することがあります。Google Cloud で Books API の無料キーを作り、「書名検索の設定」に入れると安定します。キーは「HTTPリファラー：takumi-phi.github.io/*」と「Books API のみ」に制限してください。
+
+## iPhoneとiPadの両方で使う
+
+端末ごとに保存場所が別なので、週1回JSONで同期します。
+
+1. iPhoneで「JSONバックアップ」→ iCloud Drive に保存。
+2. iPadで「JSON読込」→ 1のファイルを選ぶ。
+3. iPadで「JSONバックアップ」→ iPhoneで「JSON読込」。
+
+同じメモは更新日時が新しい方が残り、削除も反映され、登録した本も統合されます。何度読み込んでも重複しません。
 
 ## iPadで使う（GitHub Pages）
 
