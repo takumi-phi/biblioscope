@@ -1,5 +1,572 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Biblioscope | 点検読書</title><style>
-:root{color-scheme:light dark;--bg:#f4f5f6;--panel:#fff;--fg:#20242b;--muted:#606976;--line:#dce0e4;--accent:#a64a24;--soft:#f8eee8}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,sans-serif}header{background:var(--panel);border-bottom:1px solid var(--line);padding:18px max(20px,calc((100vw - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font-size:23px;margin:0;letter-spacing:-.5px}small,.muted{color:var(--muted)}main{max-width:1200px;margin:auto;padding:24px 20px;display:grid;grid-template-columns: minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}h2{font-size:17px;margin:0 0 12px}label{display:block;font-weight:600;margin:10px 0 4px}input,textarea,select,button{font:inherit}input,textarea,select{width:100%;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:7px}textarea{resize:vertical;min-height:64px}input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}button{border:1px solid var(--line);border-radius:7px;padding:8px 13px;cursor:pointer;background:var(--panel);color:var(--fg)}button.primary{background:var(--accent);color:white;border-color:var(--accent);font-weight:700}button:hover{filter:brightness(.95)}.check{display:flex;align-items:center;gap:8px}.check input{width:auto}.note{border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}.note h3{font-size:15px;margin:0}.note p{white-space:pre-wrap;margin:4px 0 9px}.tag{display:inline-block;background:var(--soft);color:var(--accent);border-radius:5px;padding:1px 6px;font-size:12px;margin-left:6px}.status{font-size:12px;color:var(--muted);max-width:100%;overflow-wrap:anywhere}.warn{color:var(--accent)}details summary{cursor:pointer;color:var(--muted);margin-top:8px}footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-size:12px}@media(max-width:780px){main{grid-template-columns:1fr;padding:12px}.panel{padding:15px}}@media(max-width:440px){.grid{grid-template-columns:1fr}}@media(prefers-color-scheme:dark){:root{--bg:#17191d;--panel:#22252a;--fg:#e9e9eb;--muted:#aab1bd;--line:#42464e;--accent:#de875e;--soft:#382a25}button.primary{color:#17191d}}
-</style></head><body><header><div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ</small></div><div class="status" id="status" role="status" aria-live="polite"></div></header><main><section class="panel"><h2 id="editorTitle">新規メモ</h2><form id="form"><div class="grid"><div><label for="book">書名 *</label><input id="book" required list="books" placeholder="例：社会システム"><datalist id="books"></datalist></div><div><label for="author">著者</label><input id="author" placeholder="例：N. ルーマン"></div><div><label for="page">ページ・章</label><input id="page" placeholder="例：p. 42 / 第1章"></div><div><label for="topic">主題</label><input id="topic" placeholder="何について論じているか"></div></div><label for="claim">主張・メモ</label><textarea id="claim" placeholder="著者の主張、気になった記述など"></textarea><div class="grid"><div><label for="concept">重要概念</label><textarea id="concept" placeholder="術語・キーワード"></textarea></div><div><label for="question">疑問・批判</label><textarea id="question" placeholder="未解決の疑問"></textarea></div></div><label for="connection">研究接続</label><textarea id="connection" placeholder="自身の理論、他の文献との関連"></textarea><label class="check"><input type="checkbox" id="priority">精読候補としてマーク</label><div class="actions"><button class="primary" type="submit">メモを保存</button><button type="button" id="reset">新規に戻る</button></div><small>Ctrl / Cmd + Enter でも保存できます。書名・著者は次のメモに引き継ぎます。</small></form></section><section class="panel"><h2>メモ一覧 <span id="count" class="muted"></span></h2><input id="search" aria-label="メモ検索" placeholder="書名・概念・本文を検索"><label class="check"><input type="checkbox" id="onlyPriority">精読候補のみ</label><div class="actions"><button id="md">Markdown出力</button><button id="json">JSONバックアップ</button><button id="import">JSON読込</button><input type="file" id="file" accept=".json,application/json" hidden style="display:none"></div><small>出力対象は全メモ。JSONで再取り込みできます。</small><div id="notes"></div></section></main><footer>このファイルは外部通信を行いません。保存はブラウザ・プロファイルに依存し、ブラウザ設定や削除操作で失われる場合があります。職場の規定で許可された端末・データ・持ち出し方法のみ使用してください。業務機密、未公開情報、個人情報は入力しないでください。</footer><script>
-'use strict';const $=id=>document.getElementById(id),key='biblioscope.notes.v1',fields=['book','author','page','topic','claim','concept','question','connection'];let notes=[],editing=null,storageOK=true;const status=(s,w=false)=>{$('status').textContent=s;$('status').className='status'+(w?' warn':'')};function normalize(x){if(!x||typeof x!=='object'||typeof x.id!=='string'||!x.id||typeof x.book!=='string'||!x.book.trim())throw Error('無効なメモ');const n={id:x.id,priority:x.priority===true,created:typeof x.created==='string'?x.created:'',updated:typeof x.updated==='string'?x.updated:''};for(const f of fields)n[f]=typeof x[f]==='string'?x[f]:'';return n}function load(){try{let raw=localStorage.getItem(key);if(raw){let a=JSON.parse(raw);if(!Array.isArray(a))throw Error();notes=a.map(normalize)}localStorage.setItem(key,JSON.stringify(notes));status('端末内保存が利用できます')}catch(e){storageOK=false;status('端末内保存を確認できません。JSONでバックアップしてください。',true)}}function persist(){if(!storageOK){status('一時保存のみ：JSONバックアップが必要です。',true);return}try{localStorage.setItem(key,JSON.stringify(notes));status('保存済み · '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}))}catch(e){storageOK=false;status('端末内保存に失敗。一時保存中です。JSONを出力してください。',true)}}function el(tag,text,cls){let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}const labels={topic:'主題',claim:'主張・メモ',concept:'重要概念',question:'疑問・批判',connection:'研究接続'};function render(){let books=$('books');books.replaceChildren();[...new Set(notes.map(n=>n.book))].sort().forEach(b=>{let o=el('option');o.value=b;books.append(o)});let q=$('search').value.trim().toLowerCase(),list=notes.filter(n=>(!$('onlyPriority').checked||n.priority)&&fields.some(f=>n[f].toLowerCase().includes(q))).sort((a,b)=>b.updated.localeCompare(a.updated));$('count').textContent=`(${list.length}/${notes.length})`;let root=$('notes');root.replaceChildren();if(!list.length){root.append(el('p','表示するメモはありません。','muted'));return}for(let n of list){let card=el('article',undefined,'note'),h=el('h3',n.book);if(n.priority)h.append(el('span','精読候補','tag'));card.append(h,el('small',[n.author,n.page,n.updated?new Date(n.updated).toLocaleDateString('ja-JP'):''].filter(Boolean).join(' / ')));for(let f of Object.keys(labels)){if(n[f]){let p=el('p');p.append(el('strong',labels[f]+'：'),document.createTextNode(n[f]));card.append(p)}}let a=el('div',undefined,'actions'),edit=el('button','編集'),del=el('button','削除');edit.onclick=()=>{editing=n.id;for(let f of fields)$(f).value=n[f];$('priority').checked=n.priority;$('editorTitle').textContent='メモを編集';$('book').focus()};del.onclick=()=>{if(confirm('このメモを削除しますか？')){notes=notes.filter(x=>x.id!==n.id);if(editing===n.id)reset();persist();render()}};a.append(edit,del);card.append(a);root.append(card)}}function reset(keep=false){let b=$('book').value,a=$('author').value;$('form').reset();editing=null;$('editorTitle').textContent='新規メモ';if(keep){$('book').value=b;$('author').value=a;$('page').focus()}}$('form').onsubmit=e=>{e.preventDefault();let n={};for(let f of fields)n[f]=$(f).value.trim();if(!n.book){$('book').focus();return}let old=notes.find(x=>x.id===editing),now=new Date().toISOString();n.id=old?.id||(globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));n.created=old?.created||now;n.updated=now;n.priority=$('priority').checked;notes=notes.filter(x=>x.id!==n.id);notes.push(n);persist();render();reset(true)};$('reset').onclick=()=>reset();$('search').oninput=render;$('onlyPriority').onchange=render;document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('form').requestSubmit()}});function download(content,name,type){let u=URL.createObjectURL(new Blob([content],{type})),a=el('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}function stamp(){return new Date().toISOString().slice(0,10)}$('json').onclick=()=>download(JSON.stringify({version:1,notes},null,2),'biblioscope-'+stamp()+'.json','application/json');$('md').onclick=()=>{let s='# 点検読書メモ\n\n';for(let n of [...notes].sort((a,b)=>a.book.localeCompare(b.book,'ja')||a.created.localeCompare(b.created))){s+='## '+n.book+'\n\n';if(n.author)s+='著者：'+n.author+'\n\n';if(n.page)s+='参照箇所：'+n.page+'\n\n';if(n.priority)s+='**精読候補**\n\n';for(let f of Object.keys(labels))if(n[f])s+='### '+labels[f]+'\n\n'+n[f]+'\n\n';s+='---\n\n'}download(s,'biblioscope-'+stamp()+'.md','text/markdown;charset=utf-8')};$('import').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let f=$('file').files[0];if(!f)return;let data=JSON.parse(await f.text());if(data.version!==1||!Array.isArray(data.notes))throw Error();let incoming=data.notes.map(normalize);if(!confirm(incoming.length+'件を取り込みますか？ 同じIDは更新日時が新しい方を採用します。'))return;let m=new Map(notes.map(n=>[n.id,n]));for(let n of incoming){let old=m.get(n.id);if(!old||n.updated>old.updated)m.set(n.id,n)}notes=[...m.values()];persist();render()}catch(e){alert('JSONを読み込めませんでした。Biblioscopeのバックアップ形式を確認してください。')}finally{$('file').value=''}};load();render();
-</script></body></html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioscope | 点検読書</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f6;--panel:#fff;--fg:#20242b;--muted:#606976;--line:#dce0e4;--accent:#a64a24;--soft:#f8eee8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:18px max(20px,calc((100vw - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:23px;margin:0;letter-spacing:-.5px}
+small,.muted{color:var(--muted)}
+main{max-width:1200px;margin:auto;padding:24px 20px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,textarea,select,button{font:inherit}
+input,textarea,select{width:100%;padding:9px 10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:7px}
+textarea{resize:vertical;min-height:64px}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
+button{border:1px solid var(--line);border-radius:7px;padding:8px 13px;cursor:pointer;background:var(--panel);color:var(--fg)}
+button.primary{background:var(--accent);color:white;border-color:var(--accent);font-weight:700}
+button:hover{filter:brightness(.95)}
+.check{display:flex;align-items:center;gap:8px}
+.check input{width:auto}
+.note{border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+.note h3{font-size:15px;margin:0}
+.note p{white-space:pre-wrap;margin:4px 0 9px}
+.tag{display:inline-block;background:var(--soft);color:var(--accent);border-radius:5px;padding:1px 6px;font-size:12px;margin-left:6px}
+.status{font-size:12px;color:var(--muted);max-width:100%;overflow-wrap:anywhere}
+.warn{color:var(--accent)}
+.banner{background:var(--soft);color:var(--fg);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:13px}
+.banner[hidden]{display:none}
+.backup{font-size:12px;margin-top:8px}
+footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-size:12px}
+@media(max-width:780px){main{grid-template-columns:1fr;padding:12px}.panel{padding:15px}}
+@media(max-width:440px){.grid,.grid3{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){:root{--bg:#17191d;--panel:#22252a;--fg:#e9e9eb;--muted:#aab1bd;--line:#42464e;--accent:#de875e;--soft:#382a25}button.primary{color:#17191d}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.2</small></div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+</header>
+<main>
+<section class="panel">
+  <h2 id="editorTitle">新規メモ</h2>
+  <form id="form">
+    <div class="grid">
+      <div><label for="book">書名 *</label><input id="book" required list="books" placeholder="例：社会システム"><datalist id="books"></datalist></div>
+      <div><label for="author">著者</label><input id="author" placeholder="例：N. ルーマン"></div>
+    </div>
+    <div class="grid3">
+      <div><label for="translator">訳者</label><input id="translator" placeholder="例：馬場靖雄"></div>
+      <div><label for="edition">版</label><input id="edition" placeholder="例：第2版 / 2020"></div>
+      <div><label for="volume">巻</label><input id="volume" placeholder="例：上巻"></div>
+    </div>
+    <div class="grid">
+      <div><label for="page">ページ・章</label><input id="page" placeholder="例：p. 42 / 第1章"></div>
+      <div><label for="topic">主題</label><input id="topic" placeholder="何について論じているか"></div>
+    </div>
+    <label for="claim">著者の主張</label>
+    <textarea id="claim" placeholder="著者が何を主張しているか（自分の解釈は「疑問・批判」へ）"></textarea>
+    <label for="quote">引用（頁付き）</label>
+    <textarea id="quote" placeholder="例：「……」(p. 42)"></textarea>
+    <div class="grid">
+      <div><label for="concept">重要概念</label><textarea id="concept" placeholder="術語・キーワード"></textarea></div>
+      <div><label for="question">疑問・批判</label><textarea id="question" placeholder="未解決の疑問、自分の解釈"></textarea></div>
+    </div>
+    <label for="connection">研究接続</label>
+    <textarea id="connection" placeholder="自身の理論、他の文献との関連"></textarea>
+    <label class="check"><input type="checkbox" id="priority">精読候補としてマーク</label>
+    <div class="actions"><button class="primary" type="submit">メモを保存</button><button type="button" id="reset">新規に戻る</button></div>
+    <small>入力欄で Ctrl / Cmd + Enter でも保存できます。書きかけの入力は自動で下書き保存されます。書名・著者・訳者・版・巻は次のメモに引き継ぎます。</small>
+  </form>
+</section>
+<section class="panel">
+  <div id="alert" class="banner" role="alert" hidden></div>
+  <h2>メモ一覧 <span id="count" class="muted"></span></h2>
+  <input id="search" aria-label="メモ検索" placeholder="書名・概念・本文を検索">
+  <label class="check"><input type="checkbox" id="onlyPriority">精読候補のみ</label>
+  <div class="actions">
+    <button id="md">Markdown出力</button>
+    <button id="json">JSONバックアップ</button>
+    <button id="import">JSON読込</button>
+    <button id="rescue" hidden>退避データを出力</button>
+    <input type="file" id="file" accept=".json,application/json" hidden style="display:none">
+  </div>
+  <div id="backup" class="backup muted"></div>
+  <small>出力対象は全メモ。JSONで再取り込みできます。削除したメモは古いJSONを読み込んでも復活しません。</small>
+  <div id="notes"></div>
+</section>
+</main>
+<footer>このファイルは外部通信を行いません（Content-Security-Policyでブラウザが通信を禁止）。保存はブラウザ・プロファイルに依存し、ブラウザ設定や削除操作で失われる場合があります。職場の規定で許可された端末・データ・持ち出し方法のみ使用してください。業務機密、未公開情報、個人情報は入力しないでください。</footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ---- 定数 -------------------------------------------------------------
+const KEY = 'biblioscope.notes.v1';          // メモ本体（v0.1と同じキー・同じ配列形式）
+const DELETED_KEY = 'biblioscope.deleted.v1'; // 削除記録 {id: 削除日時ISO}
+const DRAFTS_KEY = 'biblioscope.drafts.v2';   // 書きかけの入力 {タブID: 下書き}
+const LEGACY_DRAFT_KEY = 'biblioscope.draft.v1';
+const TAB_KEY = 'biblioscope.tab';             // sessionStorage：このタブのID
+const MAX_DRAFTS = 10;
+const ALIVE_KEY = 'biblioscope.tabs.alive';    // {タブID: 最終生存確認時刻ms}。開いているタブの下書きを引き取らないため
+const ALIVE_MS = 30000;
+const BACKUP_KEY = 'biblioscope.lastBackup';  // 最終JSONバックアップ日時ISO
+const LOCK_NAME = 'biblioscope.store';
+const RESCUE_PREFIX = 'biblioscope.rescue.';  // 壊れたデータの退避先
+const BACKUP_WARN_DAYS = 7;
+const FIELDS = ['book','author','translator','edition','volume','page','topic','claim','quote','concept','question','connection'];
+const CARRY = ['book','author','translator','edition','volume'];
+const LABELS = {topic:'主題',claim:'著者の主張',quote:'引用',concept:'重要概念',question:'疑問・批判',connection:'研究接続'};
+const BIB_LABELS = {author:'著者',translator:'訳者',edition:'版',volume:'巻'};
+
+// ---- 状態 -------------------------------------------------------------
+let notes = [];        // 表示中のメモ
+let deleted = {};      // id -> 削除日時
+let editing = null;
+let storageOK = true;  // 直近の書き込みが成功したか
+let dirtySinceFail = false; // 保存失敗後に未保存の変更があるか
+let loadProblems = []; // 読込時の警告
+
+const status = (s, w = false) => { $('status').textContent = s; $('status').className = 'status' + (w ? ' warn' : ''); };
+const isDate = s => typeof s === 'string' && s !== '' && !Number.isNaN(Date.parse(s));
+const fold = s => s.normalize('NFKC').toLowerCase();
+const shortId = id => id.replace(/-/g, '').slice(0, 8);
+const ymd = iso => isDate(iso) ? new Date(iso).toLocaleDateString('sv-SE') : '';
+
+function normalize(x) {
+  if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || typeof x.book !== 'string' || !x.book.trim()) throw Error('無効なメモ');
+  const n = {id: x.id, priority: x.priority === true, created: isDate(x.created) ? x.created : '', updated: isDate(x.updated) ? x.updated : ''};
+  for (const f of FIELDS) n[f] = typeof x[f] === 'string' ? x[f] : '';
+  return n;
+}
+
+// 壊れた項目は除外し、件数を返す
+function normalizeMany(arr) {
+  const ok = [], bad = [];
+  for (const x of arr) { try { ok.push(normalize(x)); } catch { bad.push(x); } }
+  return {ok, bad};
+}
+
+function normalizeDeleted(x) {
+  const d = {};
+  if (Array.isArray(x)) { for (const t of x) if (t && typeof t.id === 'string' && isDate(t.deleted)) d[t.id] = t.deleted; }
+  else if (x && typeof x === 'object') { for (const [id, t] of Object.entries(x)) if (isDate(t)) d[id] = t; }
+  return d;
+}
+
+// メモと削除記録をIDで統合する。新しい更新日時が勝ち、削除日時が更新日時以降なら削除が勝つ
+function merge(aNotes, aDel, bNotes, bDel) {
+  const del = {...aDel};
+  for (const [id, t] of Object.entries(bDel)) if (!del[id] || t > del[id]) del[id] = t;
+  const m = new Map();
+  for (const n of [...aNotes, ...bNotes]) {
+    const old = m.get(n.id);
+    if (!old || n.updated > old.updated) m.set(n.id, n);
+  }
+  const out = [];
+  for (const n of m.values()) if (!(del[n.id] && del[n.id] >= n.updated)) out.push(n);
+  return {notes: out, deleted: del};
+}
+
+const rescued = new Set(); // 同じ壊れたデータを何度も退避しない
+function rescue(raw, why) {
+  if (rescued.has(raw)) return;
+  const k = RESCUE_PREFIX + new Date().toISOString();
+  localStorage.setItem(k, raw);
+  rescued.add(raw);
+  loadProblems.push(why + '（元データは退避済み）');
+}
+
+// localStorage から寛容に読む。壊れた部分は退避し、読めたものだけ返す
+function readStore() {
+  const raw = localStorage.getItem(KEY);
+  let list = [];
+  if (raw) {
+    let a;
+    try { a = JSON.parse(raw); } catch { a = null; }
+    if (!Array.isArray(a)) {
+      rescue(raw, '保存データ全体が読み取れませんでした');
+    } else {
+      const r = normalizeMany(a);
+      list = r.ok;
+      if (r.bad.length) rescue(raw, `壊れたメモ ${r.bad.length} 件を除外しました`);
+    }
+  }
+  let del = {};
+  try { del = normalizeDeleted(JSON.parse(localStorage.getItem(DELETED_KEY) || '{}')); } catch { del = {}; }
+  return {notes: list, deleted: del};
+}
+
+// 削除記録を先に書く。途中で止まっても「削除記録はあるがメモが残る」状態になり、次の読込で削除が勝つ
+function writeStore() {
+  localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+  localStorage.setItem(KEY, JSON.stringify(notes));
+}
+
+function load() {
+  try {
+    const s = readStore();
+    ({notes, deleted} = merge(s.notes, s.deleted, [], {}));
+    writeStore();
+    status(loadProblems.length ? '端末内保存は利用できますが、読込時に問題がありました' : '端末内保存が利用できます', loadProblems.length > 0);
+  } catch (e) {
+    storageOK = false;
+    status('端末内保存を確認できません。一時保存のみです。JSONでバックアップしてください。', true);
+  }
+}
+
+// 保存の直前に最新の保存内容を読み直して統合する（他のタブの変更を消さない）。
+// Web Locks が使えるブラウザでは、読み直し→統合→書込みをタブ間で排他にする
+function persistNow() {
+  try {
+    const s = readStore();
+    ({notes, deleted} = merge(s.notes, s.deleted, notes, deleted));
+    writeStore();
+    storageOK = true; dirtySinceFail = false;
+    status('保存済み · ' + new Date().toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'}));
+  } catch (e) {
+    storageOK = false; dirtySinceFail = true;
+    status('端末内保存に失敗。一時保存中です。JSONを出力してください（次の保存で再試行します）。', true);
+  }
+  render();
+}
+function persist() {
+  if (navigator.locks?.request) navigator.locks.request(LOCK_NAME, persistNow).catch(persistNow);
+  else persistNow();
+}
+
+// 他のタブで保存されたら取り込む
+window.addEventListener('storage', e => {
+  if (e.key !== KEY && e.key !== DELETED_KEY && e.key !== null) return;
+  try {
+    const s = readStore();
+    ({notes, deleted} = merge(notes, deleted, s.notes, s.deleted));
+    if (editing && !notes.some(n => n.id === editing)) status('編集中のメモは別のタブで削除されました。保存すると新しいメモになります。', true);
+    else status('別のタブの変更を反映しました');
+    render();
+  } catch { /* 読めなければ次の保存時に再試行 */ }
+});
+
+window.addEventListener('beforeunload', e => {
+  if (!storageOK && (dirtySinceFail || notes.length)) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// ---- 下書き -----------------------------------------------------------
+function formValues() { const v = {}; for (const f of FIELDS) v[f] = $(f).value; return v; }
+
+// 下書きはタブごとに分けて保存する（別のタブの下書きを上書き・消去しない）。
+// タブIDは sessionStorage に置くので、同じタブの再読込では同じ下書きに戻る
+const TAB_ID = (() => {
+  try {
+    let id = sessionStorage.getItem(TAB_KEY);
+    if (!id) { id = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2); sessionStorage.setItem(TAB_KEY, id); }
+    return id;
+  } catch { return 'tab-' + Date.now(); }
+})();
+
+function readAlive() { try { const a = JSON.parse(localStorage.getItem(ALIVE_KEY) || '{}'); return a && typeof a === 'object' ? a : {}; } catch { return {}; } }
+function heartbeat(remove = false) {
+  try {
+    const a = readAlive(), now = Date.now();
+    for (const [id, t] of Object.entries(a)) if (!(now - t < ALIVE_MS)) delete a[id];
+    if (remove) delete a[TAB_ID]; else a[TAB_ID] = now;
+    localStorage.setItem(ALIVE_KEY, JSON.stringify(a));
+  } catch {}
+}
+heartbeat();
+setInterval(heartbeat, ALIVE_MS / 3);
+window.addEventListener('pagehide', () => heartbeat(true));
+window.addEventListener('pageshow', e => { if (e.persisted) heartbeat(); });
+
+function readDrafts() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}');
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
+}
+function writeDrafts(d) {
+  // 新しい順に上限件数まで残す
+  const keep = Object.entries(d).filter(([, x]) => x && x.v && isDate(x.at)).sort((x, y) => y[1].at.localeCompare(x[1].at)).slice(0, MAX_DRAFTS);
+  if (keep.length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(keep)));
+  else localStorage.removeItem(DRAFTS_KEY);
+}
+const draftHasText = d => FIELDS.some(f => !CARRY.includes(f) && typeof d.v[f] === 'string' && d.v[f].trim());
+
+function saveDraft() {
+  try {
+    const v = formValues(), d = readDrafts();
+    const empty = FIELDS.every(f => !v[f].trim()) && !$('priority').checked;
+    if (empty && !editing) delete d[TAB_ID];
+    else d[TAB_ID] = {v, priority: $('priority').checked, editing, at: new Date().toISOString()};
+    writeDrafts(d);
+  } catch { /* 下書きは補助機能なので失敗しても続行 */ }
+}
+
+function clearDraft() { try { const d = readDrafts(); delete d[TAB_ID]; writeDrafts(d); } catch {} }
+
+function restoreDraft() {
+  try {
+    const all = readDrafts();
+    // v0.2初版の共通下書きキーを引き継ぐ
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_DRAFT_KEY) || 'null');
+    if (legacy && legacy.v && isDate(legacy.at)) all['legacy'] = legacy;
+    localStorage.removeItem(LEGACY_DRAFT_KEY);
+    let d = all[TAB_ID], adopted = false;
+    if (!d) {
+      // このタブの下書きがなければ（タブを閉じて開き直したとき）、本文のある最新の下書きを引き取る
+      const alive = readAlive();
+      const orphan = Object.entries(all).filter(([id, x]) => x && x.v && draftHasText(x) && !(Date.now() - alive[id] < ALIVE_MS)).sort((x, y) => y[1].at.localeCompare(x[1].at))[0];
+      if (orphan) { d = orphan[1]; delete all[orphan[0]]; all[TAB_ID] = d; adopted = true; }
+    }
+    writeDrafts(all);
+    if (!d || !d.v) return;
+    for (const f of FIELDS) if (typeof d.v[f] === 'string') $(f).value = d.v[f];
+    $('priority').checked = d.priority === true;
+    if (typeof d.editing === 'string' && notes.some(n => n.id === d.editing)) { editing = d.editing; $('editorTitle').textContent = 'メモを編集（下書き）'; }
+    if (draftHasText(d)) status('書きかけの下書きを復元しました（' + new Date(d.at).toLocaleString('ja-JP') + (adopted ? '、閉じたタブから' : '') + '）');
+  } catch { /* 復元できなくても続行 */ }
+}
+
+// ---- バックアップ日時 -------------------------------------------------
+function lastBackup() { try { const t = localStorage.getItem(BACKUP_KEY); return isDate(t) ? t : ''; } catch { return ''; } }
+
+function renderBackup() {
+  const t = lastBackup(), box = $('backup');
+  if (!notes.length) { box.textContent = ''; return; }
+  if (!t) { box.textContent = 'JSONバックアップはまだありません。'; box.className = 'backup warn'; return; }
+  const days = Math.floor((Date.now() - Date.parse(t)) / 86400000);
+  const changed = notes.filter(n => n.updated > t).length;
+  let s = '最終バックアップ：' + new Date(t).toLocaleString('ja-JP') + '（' + (days ? days + '日前' : '今日') + '）';
+  if (changed) s += ' · その後に変更されたメモ ' + changed + ' 件';
+  box.textContent = s;
+  box.className = 'backup ' + (days >= BACKUP_WARN_DAYS && changed ? 'warn' : 'muted');
+}
+
+// ---- 警告バナー -------------------------------------------------------
+function rescueKeys() {
+  try { return Object.keys(localStorage).filter(k => k.startsWith(RESCUE_PREFIX)).sort(); } catch { return []; }
+}
+
+function renderAlert() {
+  const msgs = [...loadProblems];
+  if (!storageOK) msgs.push('端末内に保存できていません。ページを閉じる前にJSONバックアップを出力してください。');
+  const t = lastBackup();
+  if (notes.length && storageOK) {
+    if (!t) msgs.push('まだJSONバックアップがありません。ブラウザのデータが消えると復元できません。');
+    else if ((Date.now() - Date.parse(t)) / 86400000 >= BACKUP_WARN_DAYS && notes.some(n => n.updated > t)) msgs.push(BACKUP_WARN_DAYS + '日以上バックアップしていません。JSONバックアップを出力してください。');
+  }
+  const r = rescueKeys();
+  if (r.length) msgs.push('退避された壊れたデータが ' + r.length + ' 件あります。「退避データを出力」で取り出せます。');
+  $('alert').replaceChildren(...msgs.map((m, i) => { const d = document.createElement('div'); d.textContent = m; return d; }));
+  $('alert').hidden = !msgs.length;
+  $('rescue').hidden = !r.length;
+}
+
+// ---- 表示 -------------------------------------------------------------
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function render() {
+  const books = $('books');
+  books.replaceChildren();
+  [...new Set(notes.map(n => n.book))].sort().forEach(b => { const o = el('option'); o.value = b; books.append(o); });
+  const q = fold($('search').value.trim());
+  const list = notes
+    .filter(n => (!$('onlyPriority').checked || n.priority) && FIELDS.some(f => fold(n[f]).includes(q)))
+    .sort((a, b) => b.updated.localeCompare(a.updated));
+  $('count').textContent = `(${list.length}/${notes.length})`;
+  const root = $('notes');
+  root.replaceChildren();
+  renderBackup();
+  renderAlert();
+  if (!list.length) { root.append(el('p', '表示するメモはありません。', 'muted')); return; }
+  for (const n of list) {
+    const card = el('article', undefined, 'note'), h = el('h3', n.book);
+    if (n.volume) h.append(document.createTextNode(' ' + n.volume));
+    if (n.priority) h.append(el('span', '精読候補', 'tag'));
+    const meta = [n.author, n.translator && n.translator + ' 訳', n.edition, n.page, ymd(n.updated)].filter(Boolean).join(' / ');
+    card.append(h, el('small', meta));
+    for (const f of Object.keys(LABELS)) {
+      if (n[f]) { const p = el('p'); p.append(el('strong', LABELS[f] + '：'), document.createTextNode(n[f])); card.append(p); }
+    }
+    const a = el('div', undefined, 'actions'), edit = el('button', '編集'), del = el('button', '削除');
+    edit.onclick = () => {
+      editing = n.id;
+      for (const f of FIELDS) $(f).value = n[f];
+      $('priority').checked = n.priority;
+      $('editorTitle').textContent = 'メモを編集';
+      saveDraft();
+      $('book').focus();
+    };
+    del.onclick = () => {
+      if (!confirm('このメモを削除しますか？')) return;
+      notes = notes.filter(x => x.id !== n.id);
+      deleted[n.id] = new Date().toISOString();
+      if (editing === n.id) reset();
+      persist();
+      render();
+    };
+    a.append(edit, del);
+    card.append(a);
+    root.append(card);
+  }
+}
+
+function reset(keep = false) {
+  const carried = {};
+  for (const f of CARRY) carried[f] = $(f).value;
+  HTMLFormElement.prototype.reset.call($('form')); // id="reset" のボタンが form.reset を覆い隠すため
+  editing = null;
+  $('editorTitle').textContent = '新規メモ';
+  if (keep) { for (const f of CARRY) $(f).value = carried[f]; $('page').focus(); }
+  clearDraft();
+  if (keep) saveDraft();
+}
+
+// ---- 入力 -------------------------------------------------------------
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const n = {};
+  for (const f of FIELDS) n[f] = $(f).value.trim();
+  if (!n.book) { $('book').focus(); return; }
+  const old = notes.find(x => x.id === editing), now = new Date().toISOString();
+  n.id = old?.id || (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2));
+  n.created = old?.created || now;
+  n.updated = now;
+  n.priority = $('priority').checked;
+  notes = notes.filter(x => x.id !== n.id);
+  notes.push(n);
+  persist();
+  render();
+  reset(true);
+};
+$('form').addEventListener('input', saveDraft);
+$('form').addEventListener('change', saveDraft);
+// 書名を選んだとき、書誌欄が空なら同じ本の直近のメモから補う
+$('book').addEventListener('change', () => {
+  const b = $('book').value.trim();
+  if (!b) return;
+  const prev = notes.filter(n => n.book === b).sort((x, y) => y.updated.localeCompare(x.updated))[0];
+  if (!prev) return;
+  for (const f of CARRY) if (f !== 'book' && !$(f).value.trim()) $(f).value = prev[f];
+  saveDraft();
+});
+$('reset').onclick = () => reset();
+$('search').oninput = render;
+$('onlyPriority').onchange = render;
+$('form').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('form').requestSubmit(); }
+});
+
+// ---- 出力・読込 -------------------------------------------------------
+function download(content, name, type) {
+  const u = URL.createObjectURL(new Blob([content], {type})), a = el('a');
+  a.href = u; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+}
+function stamp() { return new Date().toLocaleDateString('sv-SE'); }
+
+$('json').onclick = () => {
+  const del = Object.entries(deleted).map(([id, t]) => ({id, deleted: t}));
+  download(JSON.stringify({version: 2, exported: new Date().toISOString(), notes, deleted: del}, null, 2), 'biblioscope-' + stamp() + '.json', 'application/json');
+  try { localStorage.setItem(BACKUP_KEY, new Date().toISOString()); } catch {}
+  render();
+};
+
+// 同じ書名でも著者・訳者・版が違えば別の本として扱う（巻は本の中で並べる）
+const bookKey = n => [n.book, n.author, n.translator, n.edition].map(x => x.normalize('NFKC').trim()).join('\u0000');
+
+function toMarkdown(all) {
+  const groups = new Map();
+  for (const n of all) { const k = bookKey(n); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+  const titleCount = {};
+  for (const list of groups.values()) titleCount[list[0].book] = (titleCount[list[0].book] || 0) + 1;
+  const order = [...groups.values()].sort((a, b) => {
+    const x = a[0], y = b[0];
+    return x.book.localeCompare(y.book, 'ja') || x.author.localeCompare(y.author, 'ja') || x.translator.localeCompare(y.translator, 'ja') || x.edition.localeCompare(y.edition, 'ja');
+  });
+  let s = '# 点検読書メモ\n\n出力日：' + stamp() + ' · ' + all.length + '件\n\n';
+  for (const list of order) {
+    list.sort((a, b) => (a.volume || '').localeCompare(b.volume || '', 'ja') || a.created.localeCompare(b.created));
+    const head = list[0];
+    // 同じ書名が複数あるときは見出しで区別する
+    const distinct = [head.author, head.translator && head.translator + ' 訳', head.edition].filter(Boolean).join(' / ');
+    s += '## ' + head.book + (titleCount[head.book] > 1 && distinct ? '（' + distinct + '）' : '') + '\n\n';
+    for (const f of Object.keys(BIB_LABELS)) {
+      const vals = [...new Set(list.map(n => n[f]).filter(Boolean))];
+      if (vals.length) s += '- ' + BIB_LABELS[f] + '：' + vals.join(' / ') + '\n';
+    }
+    s += '- メモ：' + list.length + '件\n\n';
+    for (const n of list) {
+      const title = [n.volume, n.page, n.topic].filter(Boolean).join(' · ') || '（箇所未記入）';
+      s += '### ' + title + (n.priority ? ' ★精読候補' : '') + '\n\n';
+      s += '`ID ' + shortId(n.id) + '` · 作成 ' + (ymd(n.created) || '不明') + (n.updated && n.updated !== n.created ? ' · 更新 ' + ymd(n.updated) : '') + '\n\n';
+      for (const f of ['claim', 'quote', 'concept', 'question', 'connection']) {
+        if (!n[f]) continue;
+        const body = f === 'quote' ? n[f].split('\n').map(l => '> ' + l).join('\n') : n[f];
+        s += '**' + LABELS[f] + '**\n\n' + body + '\n\n';
+      }
+    }
+    s += '---\n\n';
+  }
+  return s;
+}
+$('md').onclick = () => download(toMarkdown(notes), 'biblioscope-' + stamp() + '.md', 'text/markdown;charset=utf-8');
+
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  try {
+    const f = $('file').files[0];
+    if (!f) return;
+    const data = JSON.parse(await f.text());
+    if ((data.version !== 1 && data.version !== 2) || !Array.isArray(data.notes)) throw Error();
+    const {ok, bad} = normalizeMany(data.notes);
+    const inDel = data.version === 2 ? normalizeDeleted(data.deleted) : {};
+    const before = new Map(notes.map(n => [n.id, n]));
+    const r = merge(notes, deleted, ok, inDel);
+    const after = new Map(r.notes.map(n => [n.id, n]));
+    let added = 0, updated = 0, blocked = 0;
+    for (const n of ok) {
+      if (!after.has(n.id)) { if (r.deleted[n.id]) blocked++; continue; }
+      if (after.get(n.id) !== n) continue;
+      before.has(n.id) ? updated++ : added++;
+    }
+    const removed = [...before.keys()].filter(id => !after.has(id)).length;
+    let msg = ok.length + '件を読み込みます。\n新規 ' + added + '件 · 更新 ' + updated + '件';
+    if (removed) msg += ' · 削除 ' + removed + '件（バックアップ側の削除記録）';
+    if (blocked) msg += '\n削除済みのため復活させないメモ ' + blocked + '件';
+    if (bad.length) msg += '\n壊れていて読めないメモ ' + bad.length + '件（スキップ）';
+    if (!confirm(msg + '\n\n取り込みますか？')) return;
+    ({notes, deleted} = r);
+    persist();
+    render();
+  } catch (e) {
+    alert('JSONを読み込めませんでした。Biblioscopeのバックアップ形式を確認してください。');
+  } finally {
+    $('file').value = '';
+  }
+};
+
+$('rescue').onclick = () => {
+  const out = {};
+  for (const k of rescueKeys()) out[k] = localStorage.getItem(k);
+  download(JSON.stringify(out, null, 2), 'biblioscope-rescue-' + stamp() + '.json', 'application/json');
+  if (confirm('退避データを出力しました。端末内の退避データを消去しますか？\n（出力したファイルを確認してから消去することをおすすめします）')) {
+    for (const k of Object.keys(out)) try { localStorage.removeItem(k); } catch {}
+    loadProblems = [];
+    renderAlert();
+  }
+};
+
+load();
+restoreDraft();
+render();
+</script>
+</body>
+</html>
