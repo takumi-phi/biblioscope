@@ -54,7 +54,7 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
 </head>
 <body>
 <header>
-  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.3.1</small></div>
+  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.3.2</small></div>
   <div class="status" id="status" role="status" aria-live="polite"></div>
 </header>
 <main>
@@ -707,7 +707,8 @@ $('file').onchange = async () => {
     const inBooks = Array.isArray(data.books) ? data.books.map(normalizePreset).filter(Boolean) : [];
     const cur = readPresets(), curNames = new Set(cur.map(p => p.book));
     const newBooks = inBooks.filter(p => !curNames.has(p.book)).length;
-    if (inBooks.length) msg += '\n登録した本 ' + inBooks.length + '冊（新規 ' + newBooks + '冊）';
+    if (inBooks.length) msg = (data.notes.length ? msg + '\n' : '') + '登録した本 ' + inBooks.length + '冊を読み込みます（新規 ' + newBooks + '冊・同じ書名は新しい方を残す）';
+    else if (!data.notes.length) { alert('このJSONにはメモも登録した本も入っていません。'); return; }
     if (!confirm(msg + '\n\n取り込みますか？')) return;
     if (inBooks.length) writePresets(mergePresets(cur, inBooks));
     ({notes, deleted} = r);
