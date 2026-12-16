@@ -47,7 +47,7 @@ node tests/search.js    # 書名検索（Google Booksは模擬応答。実際に
 
 - 送るのは書名（と、設定していればAPIキー）だけ。メモの本文は送りません。押さない限り通信しません。
 - Google Books は訳者を著者と区別しないため、訳者が著者欄に入ることがあります。
-- キーなしでも動きますが、キーなしの利用枠は全利用者で共有のため、上限で失敗することがあります。Google Cloud で Books API の無料キーを作り、「書名検索の設定」に入れると安定します。キーは「HTTPリファラー：takumi-phi.github.io/*」と「Books API のみ」に制限してください。
+- 使うには Google Books API の無料キーが必要です（キーなしの利用枠は全利用者で共有のため、すぐ上限になります）。Google Cloud で Books API の無料キーを作り、「書名検索の設定」に入れてください。iPhoneとiPadではそれぞれ設定します。キーは「HTTPリファラー：takumi-phi.github.io/*」と「Books API のみ」に制限してください。
 
 ## iPhoneとiPadの両方で使う
 

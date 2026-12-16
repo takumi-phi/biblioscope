@@ -23,6 +23,7 @@ const SAMPLE = {items: [
   await ctx.route('https://www.googleapis.com/**', route => {
     sent.push(route.request().url());
     if (mode === '429') return route.fulfill({status: 429, contentType: 'application/json', body: '{"error":{"code":429}}', headers: {'access-control-allow-origin': '*'}});
+    if (mode === '403') return route.fulfill({status: 403, contentType: 'application/json', body: '{"error":{"code":403}}', headers: {'access-control-allow-origin': '*'}});
     if (mode === 'empty') return route.fulfill({status: 200, contentType: 'application/json', body: '{"totalItems":0}', headers: {'access-control-allow-origin': '*'}});
     if (mode === 'down') return route.abort('internetdisconnected');
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(SAMPLE), headers: {'access-control-allow-origin': '*'}});
@@ -73,7 +74,17 @@ const SAMPLE = {items: [
 
   // 失敗時
   mode = '429'; await p.fill('#book', '差異'); await p.click('#lookup'); await p.waitForTimeout(300);
-  ok((await p.textContent('#lookupMsg')).includes('上限'), '429で上限の案内');
+  ok((await p.textContent('#lookupMsg')).includes('このキーの1日の上限'), 'キーありの429はキーの上限として案内');
+  mode = '403'; await p.click('#lookup'); await p.waitForTimeout(300);
+  ok((await p.textContent('#lookupMsg')).includes('APIキーが使えませんでした'), 'キーが無効（403）なら確認を促す');
+  await p.evaluate(() => { document.getElementById('lookupSettings').open = true; });
+  await p.fill('#booksKey', ''); await p.click('#saveKey');
+  await p.evaluate(() => { document.getElementById('lookupSettings').open = false; });
+  mode = '429'; await p.click('#lookup'); await p.waitForTimeout(300);
+  const m429 = await p.textContent('#lookupMsg');
+  ok(m429.includes('APIキーの設定が必要') && m429.includes('この本を登録'), 'キーなしの429はキー設定とプリセットへ誘導');
+  ok(await p.evaluate(() => document.getElementById('lookupSettings').open), 'キーなしの429で設定欄を開く');
+  ok(new URL(sent[sent.length - 1]).searchParams.get('key') === null, 'キーを消したら送らない');
   mode = 'empty'; await p.click('#lookup'); await p.waitForTimeout(300);
   ok((await p.textContent('#lookupMsg')).includes('見つかりません'), '0件の案内');
   mode = 'down'; await p.click('#lookup'); await p.waitForTimeout(300);
