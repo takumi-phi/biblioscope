@@ -24,10 +24,13 @@ Inspectional Reading Support System（点検読書メモ）
 ## 確認方法
 
 ```
-node tests/smoke.js   # Playwright と Chromium が必要
+node tests/smoke.js     # Playwright と Chromium が必要
+node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 ```
 
 2タブ同時保存（10件ずつの連続保存を含む）、タブ別の下書き、同名異訳のMarkdown見出し、破損データの除外と退避、下書き復元、削除メモの非復活、Markdown出力、CSP違反と外部リクエストがないことを確認します。
+
+`restore.js` は、保存領域が空のブラウザ（ホーム画面アプリへの移行や、Safariの7日制限で消えた後を想定）でJSONを読み込み、全項目・削除記録・精読候補が元どおり戻るか、復元後に保存を続けられるかを確認します。あわせて iPhone 幅（320／390／430px）で横はみ出しがないこと、入力欄の文字が16px以上であること（iOSのフォーカス時の自動拡大を防ぐ）を確認します。
 
 ## iPadで使う（GitHub Pages）
 
