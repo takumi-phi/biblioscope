@@ -28,3 +28,12 @@ node tests/smoke.js   # Playwright と Chromium が必要
 ```
 
 2タブ同時保存（10件ずつの連続保存を含む）、タブ別の下書き、同名異訳のMarkdown見出し、破損データの除外と退避、下書き復元、削除メモの非復活、Markdown出力、CSP違反と外部リクエストがないことを確認します。
+
+## iPadで使う（GitHub Pages）
+
+公開URL：https://takumi-phi.github.io/biblioscope/
+
+- iPadのSafariは、保存したHTMLファイルを直接開くとスクリプトが動かないため、Pagesで配信したURLを開いてください。
+- Safariは、7日間開かなかったサイトの端末内保存（localStorage）を消すことがあります。共有ボタン →「ホーム画面に追加」から開くと、この制限を受けません（Safariのタブとホーム画面のアプリは保存場所が別です。どちらか一方に決めて使ってください）。
+- 「JSONバックアップ」はファイルアプリの「ダウンロード」に保存されます。こまめに出力してください。
+- `.nojekyll` は、GitHub Pagesにファイルを加工せずそのまま配信させるための空ファイルです。
