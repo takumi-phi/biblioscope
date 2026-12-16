@@ -3,6 +3,7 @@
 ## 未リリース
 
 - JSONバックアップと退避ファイルを `application/json;charset=utf-8` で出力するようにした。iPadのSafariで開くと日本語が文字化けして見えていた（中身はUTF-8で正しく、読込にも問題はなかった）。
+- それでもiPadで化けたため、JSON・Markdownの先頭にUTF-8 BOMを付けるようにした。JSON読込はBOM付き・なしの両方を読める。
 
 ## v0.2（2026-12-16）
 
