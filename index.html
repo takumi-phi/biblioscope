@@ -474,7 +474,7 @@ function stamp() { return new Date().toLocaleDateString('sv-SE'); }
 
 $('json').onclick = () => {
   const del = Object.entries(deleted).map(([id, t]) => ({id, deleted: t}));
-  download(JSON.stringify({version: 2, exported: new Date().toISOString(), notes, deleted: del}, null, 2), 'biblioscope-' + stamp() + '.json', 'application/json');
+  download(JSON.stringify({version: 2, exported: new Date().toISOString(), notes, deleted: del}, null, 2), 'biblioscope-' + stamp() + '.json', 'application/json;charset=utf-8');
   try { localStorage.setItem(BACKUP_KEY, new Date().toISOString()); } catch {}
   render();
 };
@@ -556,7 +556,7 @@ $('file').onchange = async () => {
 $('rescue').onclick = () => {
   const out = {};
   for (const k of rescueKeys()) out[k] = localStorage.getItem(k);
-  download(JSON.stringify(out, null, 2), 'biblioscope-rescue-' + stamp() + '.json', 'application/json');
+  download(JSON.stringify(out, null, 2), 'biblioscope-rescue-' + stamp() + '.json', 'application/json;charset=utf-8');
   if (confirm('退避データを出力しました。端末内の退避データを消去しますか？\n（出力したファイルを確認してから消去することをおすすめします）')) {
     for (const k of Object.keys(out)) try { localStorage.removeItem(k); } catch {}
     loadProblems = [];
