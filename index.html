@@ -54,7 +54,7 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
 </head>
 <body>
 <header>
-  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.3</small></div>
+  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.3.1</small></div>
   <div class="status" id="status" role="status" aria-live="polite"></div>
 </header>
 <main>
@@ -109,8 +109,8 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
     <div id="presetList"></div>
   </details>
   <details id="lookupSettings"><summary><small>書名検索の設定</small></summary>
-    <small>「書名で検索」は、押したときだけ書名をGoogle Booksに送り、著者・出版社・出版年の候補を表示します。メモの本文は送りません。キーなしでも使えますが、混み合うと上限で失敗します。Google Books APIの無料キーを入れると安定します（キーはこの端末にだけ保存され、バックアップには含まれません）。</small>
-    <div class="lookup"><input id="booksKey" aria-label="Google Books APIキー" placeholder="APIキー（任意）" autocomplete="off"><button type="button" id="saveKey">保存</button></div>
+    <small>「書名で検索」は、押したときだけ書名をGoogle Booksに送り、著者・出版社・出版年の候補を表示します。メモの本文は送りません。<b>使うにはGoogle Books APIの無料キーが必要です</b>（キーなしの利用枠は全利用者で共有のため、すぐ上限になります）。キーはこの端末にだけ保存され、バックアップには含まれません。iPhoneとiPadではそれぞれ設定してください。キーがないときは、書名などを手で入れて「この本を登録」すれば、次からは書名を選ぶだけで入ります。</small>
+    <div class="lookup"><input id="booksKey" aria-label="Google Books APIキー" placeholder="APIキーを貼り付け" autocomplete="off"><button type="button" id="saveKey">保存</button></div>
   </details>
   <small>出力対象は全メモ。JSONで再取り込みできます。削除したメモは古いJSONを読み込んでも復活しません。</small>
   <div id="notes"></div>
@@ -579,7 +579,14 @@ async function lookupBook() {
     let r;
     try { r = await fetch(u, {credentials: 'omit', referrerPolicy: 'origin'}); }
     catch (e) { msg.textContent = '通信できませんでした（オフラインか、通信が制限されています）。手で入力してください'; return; }
-    if (r.status === 429) { msg.textContent = '検索の上限に達しました。時間をおくか、「書名検索の設定」でAPIキーを入れてください'; return; }
+    if (r.status === 429) {
+      msg.textContent = k
+        ? '検索の上限に達しました（このキーの1日の上限）。今日は手で入れて「この本を登録」を使ってください'
+        : '検索の上限に達しました。キーなしの枠は全利用者で共有のため、APIキーの設定が必要です。いまは手で入れて「この本を登録」を使ってください';
+      if (!k) { $('lookupSettings').open = true; $('booksKey').focus(); }
+      return;
+    }
+    if ((r.status === 400 || r.status === 403) && k) { msg.textContent = 'APIキーが使えませんでした（' + r.status + '）。キーの値と、制限（takumi-phi.github.io/* と Books API）を確認してください'; return; }
     if (!r.ok) { msg.textContent = '検索に失敗しました（' + r.status + '）。手で入力してください'; return; }
     const data = await r.json();
     const seen = new Set(), cands = [];
