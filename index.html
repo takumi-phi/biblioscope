@@ -105,8 +105,14 @@ const $ = id => document.getElementById(id);
 // ---- 定数 -------------------------------------------------------------
 const KEY = 'biblioscope.notes.v1';          // メモ本体（v0.1と同じキー・同じ配列形式）
 const DELETED_KEY = 'biblioscope.deleted.v1'; // 削除記録 {id: 削除日時ISO}
-const DRAFT_KEY = 'biblioscope.draft.v1';     // 書きかけの入力
+const DRAFTS_KEY = 'biblioscope.drafts.v2';   // 書きかけの入力 {タブID: 下書き}
+const LEGACY_DRAFT_KEY = 'biblioscope.draft.v1';
+const TAB_KEY = 'biblioscope.tab';             // sessionStorage：このタブのID
+const MAX_DRAFTS = 10;
+const ALIVE_KEY = 'biblioscope.tabs.alive';    // {タブID: 最終生存確認時刻ms}。開いているタブの下書きを引き取らないため
+const ALIVE_MS = 30000;
 const BACKUP_KEY = 'biblioscope.lastBackup';  // 最終JSONバックアップ日時ISO
+const LOCK_NAME = 'biblioscope.store';
 const RESCUE_PREFIX = 'biblioscope.rescue.';  // 壊れたデータの退避先
 const BACKUP_WARN_DAYS = 7;
 const FIELDS = ['book','author','translator','edition','volume','page','topic','claim','quote','concept','question','connection'];
@@ -192,9 +198,10 @@ function readStore() {
   return {notes: list, deleted: del};
 }
 
+// 削除記録を先に書く。途中で止まっても「削除記録はあるがメモが残る」状態になり、次の読込で削除が勝つ
 function writeStore() {
-  localStorage.setItem(KEY, JSON.stringify(notes));
   localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+  localStorage.setItem(KEY, JSON.stringify(notes));
 }
 
 function load() {
@@ -209,8 +216,9 @@ function load() {
   }
 }
 
-// 保存の直前に最新の保存内容を読み直して統合する（他のタブの変更を消さない）
-function persist() {
+// 保存の直前に最新の保存内容を読み直して統合する（他のタブの変更を消さない）。
+// Web Locks が使えるブラウザでは、読み直し→統合→書込みをタブ間で排他にする
+function persistNow() {
   try {
     const s = readStore();
     ({notes, deleted} = merge(s.notes, s.deleted, notes, deleted));
@@ -221,7 +229,11 @@ function persist() {
     storageOK = false; dirtySinceFail = true;
     status('端末内保存に失敗。一時保存中です。JSONを出力してください（次の保存で再試行します）。', true);
   }
-  renderAlert();
+  render();
+}
+function persist() {
+  if (navigator.locks?.request) navigator.locks.request(LOCK_NAME, persistNow).catch(persistNow);
+  else persistNow();
 }
 
 // 他のタブで保存されたら取り込む
@@ -243,27 +255,77 @@ window.addEventListener('beforeunload', e => {
 // ---- 下書き -----------------------------------------------------------
 function formValues() { const v = {}; for (const f of FIELDS) v[f] = $(f).value; return v; }
 
+// 下書きはタブごとに分けて保存する（別のタブの下書きを上書き・消去しない）。
+// タブIDは sessionStorage に置くので、同じタブの再読込では同じ下書きに戻る
+const TAB_ID = (() => {
+  try {
+    let id = sessionStorage.getItem(TAB_KEY);
+    if (!id) { id = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2); sessionStorage.setItem(TAB_KEY, id); }
+    return id;
+  } catch { return 'tab-' + Date.now(); }
+})();
+
+function readAlive() { try { const a = JSON.parse(localStorage.getItem(ALIVE_KEY) || '{}'); return a && typeof a === 'object' ? a : {}; } catch { return {}; } }
+function heartbeat(remove = false) {
+  try {
+    const a = readAlive(), now = Date.now();
+    for (const [id, t] of Object.entries(a)) if (!(now - t < ALIVE_MS)) delete a[id];
+    if (remove) delete a[TAB_ID]; else a[TAB_ID] = now;
+    localStorage.setItem(ALIVE_KEY, JSON.stringify(a));
+  } catch {}
+}
+heartbeat();
+setInterval(heartbeat, ALIVE_MS / 3);
+window.addEventListener('pagehide', () => heartbeat(true));
+window.addEventListener('pageshow', e => { if (e.persisted) heartbeat(); });
+
+function readDrafts() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}');
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+  } catch { return {}; }
+}
+function writeDrafts(d) {
+  // 新しい順に上限件数まで残す
+  const keep = Object.entries(d).filter(([, x]) => x && x.v && isDate(x.at)).sort((x, y) => y[1].at.localeCompare(x[1].at)).slice(0, MAX_DRAFTS);
+  if (keep.length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(keep)));
+  else localStorage.removeItem(DRAFTS_KEY);
+}
+const draftHasText = d => FIELDS.some(f => !CARRY.includes(f) && typeof d.v[f] === 'string' && d.v[f].trim());
+
 function saveDraft() {
   try {
-    const v = formValues();
+    const v = formValues(), d = readDrafts();
     const empty = FIELDS.every(f => !v[f].trim()) && !$('priority').checked;
-    if (empty && !editing) localStorage.removeItem(DRAFT_KEY);
-    else localStorage.setItem(DRAFT_KEY, JSON.stringify({v, priority: $('priority').checked, editing, at: new Date().toISOString()}));
+    if (empty && !editing) delete d[TAB_ID];
+    else d[TAB_ID] = {v, priority: $('priority').checked, editing, at: new Date().toISOString()};
+    writeDrafts(d);
   } catch { /* 下書きは補助機能なので失敗しても続行 */ }
 }
 
-function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
+function clearDraft() { try { const d = readDrafts(); delete d[TAB_ID]; writeDrafts(d); } catch {} }
 
 function restoreDraft() {
   try {
-    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (!d || typeof d !== 'object' || !d.v) return;
-    const hasText = FIELDS.some(f => typeof d.v[f] === 'string' && d.v[f].trim() && !CARRY.includes(f));
+    const all = readDrafts();
+    // v0.2初版の共通下書きキーを引き継ぐ
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_DRAFT_KEY) || 'null');
+    if (legacy && legacy.v && isDate(legacy.at)) all['legacy'] = legacy;
+    localStorage.removeItem(LEGACY_DRAFT_KEY);
+    let d = all[TAB_ID], adopted = false;
+    if (!d) {
+      // このタブの下書きがなければ（タブを閉じて開き直したとき）、本文のある最新の下書きを引き取る
+      const alive = readAlive();
+      const orphan = Object.entries(all).filter(([id, x]) => x && x.v && draftHasText(x) && !(Date.now() - alive[id] < ALIVE_MS)).sort((x, y) => y[1].at.localeCompare(x[1].at))[0];
+      if (orphan) { d = orphan[1]; delete all[orphan[0]]; all[TAB_ID] = d; adopted = true; }
+    }
+    writeDrafts(all);
+    if (!d || !d.v) return;
     for (const f of FIELDS) if (typeof d.v[f] === 'string') $(f).value = d.v[f];
     $('priority').checked = d.priority === true;
     if (typeof d.editing === 'string' && notes.some(n => n.id === d.editing)) { editing = d.editing; $('editorTitle').textContent = 'メモを編集（下書き）'; }
-    if (hasText) status('書きかけの下書きを復元しました（' + new Date(d.at).toLocaleString('ja-JP') + '）');
-  } catch { clearDraft(); }
+    if (draftHasText(d)) status('書きかけの下書きを復元しました（' + new Date(d.at).toLocaleString('ja-JP') + (adopted ? '、閉じたタブから' : '') + '）');
+  } catch { /* 復元できなくても続行 */ }
 }
 
 // ---- バックアップ日時 -------------------------------------------------
@@ -417,13 +479,25 @@ $('json').onclick = () => {
   render();
 };
 
+// 同じ書名でも著者・訳者・版が違えば別の本として扱う（巻は本の中で並べる）
+const bookKey = n => [n.book, n.author, n.translator, n.edition].map(x => x.normalize('NFKC').trim()).join('\u0000');
+
 function toMarkdown(all) {
   const groups = new Map();
-  for (const n of all) { if (!groups.has(n.book)) groups.set(n.book, []); groups.get(n.book).push(n); }
+  for (const n of all) { const k = bookKey(n); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+  const titleCount = {};
+  for (const list of groups.values()) titleCount[list[0].book] = (titleCount[list[0].book] || 0) + 1;
+  const order = [...groups.values()].sort((a, b) => {
+    const x = a[0], y = b[0];
+    return x.book.localeCompare(y.book, 'ja') || x.author.localeCompare(y.author, 'ja') || x.translator.localeCompare(y.translator, 'ja') || x.edition.localeCompare(y.edition, 'ja');
+  });
   let s = '# 点検読書メモ\n\n出力日：' + stamp() + ' · ' + all.length + '件\n\n';
-  for (const book of [...groups.keys()].sort((a, b) => a.localeCompare(b, 'ja'))) {
-    const list = groups.get(book).sort((a, b) => (a.volume || '').localeCompare(b.volume || '', 'ja') || a.created.localeCompare(b.created));
-    s += '## ' + book + '\n\n';
+  for (const list of order) {
+    list.sort((a, b) => (a.volume || '').localeCompare(b.volume || '', 'ja') || a.created.localeCompare(b.created));
+    const head = list[0];
+    // 同じ書名が複数あるときは見出しで区別する
+    const distinct = [head.author, head.translator && head.translator + ' 訳', head.edition].filter(Boolean).join(' / ');
+    s += '## ' + head.book + (titleCount[head.book] > 1 && distinct ? '（' + distinct + '）' : '') + '\n\n';
     for (const f of Object.keys(BIB_LABELS)) {
       const vals = [...new Set(list.map(n => n[f]).filter(Boolean))];
       if (vals.length) s += '- ' + BIB_LABELS[f] + '：' + vals.join(' / ') + '\n';

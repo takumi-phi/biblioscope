@@ -9,7 +9,8 @@ Inspectional Reading Support System（点検読書メモ）
 | --- | --- |
 | `biblioscope.notes.v1` | メモ本体（v0.1と同じ配列形式） |
 | `biblioscope.deleted.v1` | 削除記録（ID → 削除日時）。古いJSONからの復活を防ぐ |
-| `biblioscope.draft.v1` | 書きかけの入力 |
+| `biblioscope.drafts.v2` | 書きかけの入力（タブごと、最新10件） |
+| `biblioscope.tabs.alive` | 開いているタブの生存確認（下書きの引き取り判定用） |
 | `biblioscope.lastBackup` | 最後にJSONバックアップを出力した日時 |
 | `biblioscope.rescue.<日時>` | 読込時に壊れていた元データの退避 |
 
@@ -26,4 +27,4 @@ Inspectional Reading Support System（点検読書メモ）
 node tests/smoke.js   # Playwright と Chromium が必要
 ```
 
-2タブ同時保存、破損データの除外と退避、下書き復元、削除メモの非復活、Markdown出力、CSP違反と外部リクエストがないことを確認します。
+2タブ同時保存（10件ずつの連続保存を含む）、タブ別の下書き、同名異訳のMarkdown見出し、破損データの除外と退避、下書き復元、削除メモの非復活、Markdown出力、CSP違反と外部リクエストがないことを確認します。

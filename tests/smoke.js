@@ -65,6 +65,26 @@ await A.setInputFiles('#file',path.join(tmp,'v1.json'));await A.waitForTimeout(3
 ok(await A.locator('#notes article').count()===4,'v1 JSON読込でも復活しない');
 // deletion propagates to tab B
 await B.waitForTimeout(200);ok(await B.locator('#notes article').count()===4,'削除が別タブにも反映');
+// 紅莉栖班レビュー対応：同時保存・タブ別下書き・同名異版
+const before=await A.evaluate(()=>JSON.parse(localStorage.getItem('biblioscope.notes.v1')).length);
+const burst=(P,tag)=>P.evaluate(t=>{for(let i=0;i<10;i++){document.getElementById('book').value=t+i;document.getElementById('form').requestSubmit()}},tag);
+await Promise.all([burst(A,'同時A'),burst(B,'同時B')]);await A.waitForTimeout(800);
+const after=await A.evaluate(()=>JSON.parse(localStorage.getItem('biblioscope.notes.v1')).length);
+ok(after===before+20,'2タブで10件ずつ同時保存して20件とも残る '+before+'→'+after);
+await A.fill('#claim','Aの下書き');await B.fill('#claim','Bの下書き');
+await A.reload();ok(await A.inputValue('#claim')==='Aの下書き','タブAの下書きがタブBに上書きされない');
+await B.close();
+const C=await ctx.newPage();C.on('dialog',d=>d.accept());C.on('pageerror',e=>errs.push(e.message));await C.goto(url);
+ok(await C.inputValue('#claim')==='Bの下書き','閉じたタブの下書きを新しいタブで引き取る');
+const D=await ctx.newPage();D.on('pageerror',e=>errs.push(e.message));await D.goto(url);
+ok(await D.inputValue('#claim')==='','開いているタブの下書きは引き取らない');
+await D.close();
+await A.fill('#claim','');await A.click('#reset');
+for(const tr of ['訳者甲','訳者乙']){await A.fill('#book','同名書');await A.fill('#author','著者');await A.fill('#translator',tr);await A.fill('#edition','');await A.fill('#volume','');await A.fill('#claim','c');await A.click('button[type=submit]');}
+await A.waitForTimeout(200);
+const [md2]=await Promise.all([A.waitForEvent('download'),A.click('#md')]);
+const m2=fs.readFileSync(await md2.path(),'utf8');
+ok(m2.includes('## 同名書（著者 / 訳者甲 訳）')&&m2.includes('## 同名書（著者 / 訳者乙 訳）'),'Markdown 同名の異訳を別見出しに');
 ok(errs.length===0,'JSエラー/CSP違反なし '+errs.join('|'));
 ok(reqs.every(u=>u.startsWith(origin+'/')||u.startsWith('blob:')),'外部リクエストなし');
 await b.close();server.close();console.log(fail?'FAILURES '+fail:'ALL OK');process.exit(fail?1:0)})();
