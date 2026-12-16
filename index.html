@@ -465,7 +465,8 @@ $('form').addEventListener('keydown', e => {
 
 // ---- 出力・読込 -------------------------------------------------------
 function download(content, name, type) {
-  const u = URL.createObjectURL(new Blob([content], {type})), a = el('a');
+  // 先頭にBOMを付ける：iPadのSafariやファイルアプリは文字コード指定を見ずにShift_JISと誤判定することがある
+  const u = URL.createObjectURL(new Blob(['\uFEFF' + content], {type})), a = el('a');
   a.href = u; a.download = name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
@@ -524,7 +525,7 @@ $('file').onchange = async () => {
   try {
     const f = $('file').files[0];
     if (!f) return;
-    const data = JSON.parse(await f.text());
+    const data = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
     if ((data.version !== 1 && data.version !== 2) || !Array.isArray(data.notes)) throw Error();
     const {ok, bad} = normalizeMany(data.notes);
     const inDel = data.version === 2 ? normalizeDeleted(data.deleted) : {};

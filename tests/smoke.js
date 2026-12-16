@@ -12,7 +12,7 @@ const b=await chromium.launch();const ctx=await b.newContext({acceptDownloads:tr
 const errs=[];const reqs=[];
 ctx.on('request',r=>reqs.push(r.url()));
 const A=await ctx.newPage();A.on('pageerror',e=>errs.push(e.message));A.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
-A.on('dialog',d=>d.accept());
+const dialogs=[];A.on('dialog',d=>{dialogs.push(d.message());d.accept()});
 await A.goto(url);
 // seed v0.1-format data incl. one broken note
 await A.evaluate(()=>{localStorage.clear();localStorage.setItem('biblioscope.notes.v1',JSON.stringify([{id:'old1',book:'社会システム',author:'ルーマン',page:'p.1',claim:'旧主張',created:'2026-01-01T00:00:00.000Z',updated:'2026-01-01T00:00:00.000Z',priority:false},{id:'bad',book:''},null]))});
@@ -44,14 +44,14 @@ ok(await A.locator('#notes article').count()===5,'検索欄のCtrl+Enterで保�
 await A.fill('#search','Ｐ.42');
 ok(await A.locator('#notes article').count()===1,'NFKC/大小無視検索');await A.fill('#search','');
 const [md]=await Promise.all([A.waitForEvent('download'),A.click('#md')]);
-const mdt=fs.readFileSync(await md.path(),'utf8');
+const mdRaw=fs.readFileSync(await md.path(),'utf8');ok(mdRaw[0]==='\uFEFF','Markdown 先頭にUTF-8 BOM');const mdt=mdRaw.slice(1);
 ok((mdt.match(/^## 差異と反復$/gm)||[]).length===1,'Markdown 書籍単位で見出し1つ');
 ok(/`ID [0-9a-f]{8}` · 作成 \d{4}-\d{2}-\d{2}/.test(mdt),'Markdown ID・日付');
 ok(mdt.includes('> 「q」(p.42)')&&mdt.includes('訳者：財津理'),'Markdown 引用・訳者');
 // backup + delete resurrection
 ok((await A.textContent('#backup')).includes('まだありません'),'未バックアップ警告');
 const [js]=await Promise.all([A.waitForEvent('download'),A.click('#json')]);
-const backupPath=await js.path();const bj=JSON.parse(fs.readFileSync(backupPath,'utf8'));
+const backupPath=await js.path();const bjRaw=fs.readFileSync(backupPath,'utf8');ok(bjRaw[0]==='\uFEFF','JSON 先頭にUTF-8 BOM（Safariの文字化け対策）');const bj=JSON.parse(bjRaw.slice(1));
 ok(bj.version===2&&bj.notes.length===5,'JSON v2 出力');
 ok((await A.textContent('#backup')).includes('最終バックアップ'),'最終バックアップ日時表示');
 fs.copyFileSync(backupPath,path.join(tmp,'bk.json'));
@@ -59,7 +59,8 @@ fs.copyFileSync(backupPath,path.join(tmp,'bk.json'));
 fs.writeFileSync(path.join(tmp,'v1.json'),JSON.stringify({version:1,notes:bj.notes}));
 await A.locator('#notes article').filter({hasText:'本A'}).getByText('削除').click();
 ok(await A.locator('#notes article').count()===4,'削除');
-await A.setInputFiles('#file',path.join(tmp,'bk.json'));await A.waitForTimeout(300);
+dialogs.length=0;await A.setInputFiles('#file',path.join(tmp,'bk.json'));await A.waitForTimeout(300);
+ok(dialogs.some(m=>m.startsWith('5件を読み込みます')),'BOM付きJSONを読み込める');
 ok(await A.locator('#notes article').count()===4,'古いv2 JSON読込で削除メモが復活しない');
 await A.setInputFiles('#file',path.join(tmp,'v1.json'));await A.waitForTimeout(300);
 ok(await A.locator('#notes article').count()===4,'v1 JSON読込でも復活しない');
