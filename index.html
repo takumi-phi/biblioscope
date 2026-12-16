@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://www.googleapis.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Biblioscope | 点検読書</title>
 <style>
@@ -34,6 +34,12 @@ button:hover{filter:brightness(.95)}
 .tag{display:inline-block;background:var(--soft);color:var(--accent);border-radius:5px;padding:1px 6px;font-size:12px;margin-left:6px}
 .status{font-size:12px;color:var(--muted);max-width:100%;overflow-wrap:anywhere}
 .warn{color:var(--accent)}
+.lookup{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center}
+.lookup button{padding:5px 10px;font-size:13px}
+.lookup input{flex:1;min-width:0}
+#bookResults button{display:block;width:100%;text-align:left;margin:4px 0;padding:7px 10px;font-size:13px}
+#bookResults button span{display:block;font-size:12px;color:var(--muted)}
+details{margin:10px 0}
 .banner{background:var(--soft);color:var(--fg);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:13px}
 .banner[hidden]{display:none}
 .backup{font-size:12px;margin-top:8px}
@@ -45,7 +51,7 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
 </head>
 <body>
 <header>
-  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.2.3</small></div>
+  <div><h1>Biblioscope</h1><small>INSPECTIONAL READING / 点検読書メモ v0.3</small></div>
   <div class="status" id="status" role="status" aria-live="polite"></div>
 </header>
 <main>
@@ -53,7 +59,9 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
   <h2 id="editorTitle">新規メモ</h2>
   <form id="form">
     <div class="grid">
-      <div><label for="book">書名 *</label><input id="book" required list="books" placeholder="例：社会システム"><datalist id="books"></datalist></div>
+      <div><label for="book">書名 *</label><input id="book" required list="books" placeholder="例：社会システム"><datalist id="books"></datalist>
+        <div class="lookup"><button type="button" id="lookup">書名で検索</button><small id="lookupMsg" class="muted" role="status" aria-live="polite"></small></div>
+        <div id="bookResults"></div></div>
       <div><label for="author">著者</label><input id="author" placeholder="例：N. ルーマン"></div>
     </div>
     <div class="grid3">
@@ -93,11 +101,15 @@ footer{max-width:1200px;padding:0 20px 25px;margin:auto;color:var(--muted);font-
     <input type="file" id="file" accept=".json,application/json" hidden style="display:none">
   </div>
   <div id="backup" class="backup muted"></div>
+  <details id="lookupSettings"><summary><small>書名検索の設定</small></summary>
+    <small>「書名で検索」は、押したときだけ書名をGoogle Booksに送り、著者・出版社・出版年の候補を表示します。メモの本文は送りません。キーなしでも使えますが、混み合うと上限で失敗します。Google Books APIの無料キーを入れると安定します（キーはこの端末にだけ保存され、バックアップには含まれません）。</small>
+    <div class="lookup"><input id="booksKey" aria-label="Google Books APIキー" placeholder="APIキー（任意）" autocomplete="off"><button type="button" id="saveKey">保存</button></div>
+  </details>
   <small>出力対象は全メモ。JSONで再取り込みできます。削除したメモは古いJSONを読み込んでも復活しません。</small>
   <div id="notes"></div>
 </section>
 </main>
-<footer>このファイルは外部通信を行いません（Content-Security-Policyでブラウザが通信を禁止）。保存はブラウザ・プロファイルに依存し、ブラウザ設定や削除操作で失われる場合があります。職場の規定で許可された端末・データ・持ち出し方法のみ使用してください。業務機密、未公開情報、個人情報は入力しないでください。</footer>
+<footer>外部通信は「書名で検索」を押したときのGoogle Books（送るのは書名とAPIキーのみ）に限られ、それ以外の通信はContent-Security-Policyでブラウザが禁止します。保存はブラウザ・プロファイルに依存し、ブラウザ設定や削除操作で失われる場合があります。職場の規定で許可された端末・データ・持ち出し方法のみ使用してください。業務機密、未公開情報、個人情報は入力しないでください。</footer>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -115,6 +127,8 @@ const BACKUP_KEY = 'biblioscope.lastBackup';  // 最終JSONバックアップ日
 const LOCK_NAME = 'biblioscope.store';
 const RESCUE_PREFIX = 'biblioscope.rescue.';  // 壊れたデータの退避先
 const BACKUP_WARN_DAYS = 7;
+const BOOKS_KEY = 'biblioscope.booksApiKey';  // Google Books APIキー（任意・この端末のみ）
+const BOOKS_API = 'https://www.googleapis.com/books/v1/volumes';
 const FIELDS = ['book','author','translator','edition','volume','page','topic','claim','quote','concept','question','connection'];
 const CARRY = ['book','author','translator','edition','volume'];
 const LABELS = {topic:'主題',claim:'著者の主張',quote:'引用',concept:'重要概念',question:'疑問・批判',connection:'研究接続'};
@@ -423,6 +437,8 @@ function reset(keep = false) {
   HTMLFormElement.prototype.reset.call($('form')); // id="reset" のボタンが form.reset を覆い隠すため
   editing = null;
   $('editorTitle').textContent = '新規メモ';
+  $('bookResults').replaceChildren();
+  $('lookupMsg').textContent = '';
   if (keep) { for (const f of CARRY) $(f).value = carried[f]; $('page').focus(); }
   clearDraft();
   if (keep) saveDraft();
@@ -457,6 +473,72 @@ $('book').addEventListener('change', () => {
   saveDraft();
 });
 $('reset').onclick = () => reset();
+
+// ---- 書名検索（押したときだけGoogle Booksへ書名を送る） ---------------
+function getBooksKey() { try { return localStorage.getItem(BOOKS_KEY) || ''; } catch (e) { return ''; } }
+$('booksKey').value = getBooksKey();
+$('saveKey').onclick = () => {
+  const k = $('booksKey').value.trim();
+  try {
+    k ? localStorage.setItem(BOOKS_KEY, k) : localStorage.removeItem(BOOKS_KEY);
+    $('lookupMsg').textContent = k ? 'APIキーを保存しました' : 'APIキーを消去しました';
+  } catch (e) { $('lookupMsg').textContent = 'APIキーを保存できませんでした'; }
+};
+function bookCandidate(item) {
+  const v = (item && item.volumeInfo) || {};
+  const str = x => typeof x === 'string' ? x.trim() : '';
+  const authors = Array.isArray(v.authors) ? v.authors.map(str).filter(Boolean) : [];
+  const year = str(v.publishedDate).slice(0, 4);
+  return {book: str(v.title), author: authors.join('、'), edition: [str(v.publisher), year].filter(Boolean).join(' / ')};
+}
+async function lookupBook() {
+  const q = $('book').value.trim(), box = $('bookResults'), msg = $('lookupMsg');
+  box.replaceChildren();
+  if (!q) { msg.textContent = '先に書名を入れてください'; $('book').focus(); return; }
+  msg.textContent = '検索中…';
+  $('lookup').disabled = true;
+  try {
+    const u = new URL(BOOKS_API);
+    u.searchParams.set('q', 'intitle:' + q);
+    u.searchParams.set('maxResults', '8');
+    u.searchParams.set('printType', 'books');
+    const k = getBooksKey();
+    if (k) u.searchParams.set('key', k);
+    let r;
+    try { r = await fetch(u, {credentials: 'omit', referrerPolicy: 'origin'}); }
+    catch (e) { msg.textContent = '通信できませんでした（オフラインか、通信が制限されています）。手で入力してください'; return; }
+    if (r.status === 429) { msg.textContent = '検索の上限に達しました。時間をおくか、「書名検索の設定」でAPIキーを入れてください'; return; }
+    if (!r.ok) { msg.textContent = '検索に失敗しました（' + r.status + '）。手で入力してください'; return; }
+    const data = await r.json();
+    const seen = new Set(), cands = [];
+    for (const c of (Array.isArray(data.items) ? data.items : []).map(bookCandidate)) {
+      const id = c.book + '|' + c.author + '|' + c.edition;
+      if (c.book && !seen.has(id)) { seen.add(id); cands.push(c); }
+    }
+    if (!cands.length) { msg.textContent = '見つかりませんでした。書名を短くするか、手で入力してください'; return; }
+    msg.textContent = cands.length + '件の候補。選ぶと書名・著者・版（出版社 / 年）を入れます';
+    for (const c of cands) {
+      const b = el('button', c.book);
+      b.type = 'button';
+      b.append(el('span', [c.author, c.edition].filter(Boolean).join(' · ') || '著者・出版情報なし'));
+      b.onclick = () => {
+        $('book').value = c.book;
+        $('author').value = c.author;
+        $('edition').value = c.edition;
+        box.replaceChildren();
+        msg.textContent = '入れました。訳者が著者欄に混ざることがあるので確認してください';
+        saveDraft();
+        $('page').focus();
+      };
+      box.append(b);
+    }
+  } catch (e) {
+    msg.textContent = '検索結果を読めませんでした。手で入力してください';
+  } finally {
+    $('lookup').disabled = false;
+  }
+}
+$('lookup').onclick = lookupBook;
 $('search').oninput = render;
 $('onlyPriority').onchange = render;
 $('form').addEventListener('keydown', e => {
