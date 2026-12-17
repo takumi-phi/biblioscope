@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioscope | 文献ノートへの書き出し</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f6;--panel:#fff;--fg:#20242b;--muted:#606976;--line:#dce0e4;--accent:#a64a24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,sans-serif}
+main{max-width:820px;margin:auto;padding:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}h3{font-size:15px;margin:14px 0 6px}
+small,.muted{color:var(--muted)}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input[type=file]{font:inherit;font-size:16px}
+button{font:inherit;border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--panel);color:var(--fg);cursor:pointer}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+textarea{width:100%;min-height:120px;font:12px/1.5 ui-monospace,monospace;border:1px solid var(--line);border-radius:7px;padding:8px;background:var(--panel);color:var(--fg)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+.check{display:flex;gap:6px;align-items:center;font-weight:400}
+a{color:var(--accent)}
+@media(prefers-color-scheme:dark){:root{--bg:#17191d;--panel:#22252a;--fg:#e9e9eb;--muted:#aab1bd;--line:#42464e;--accent:#de875e}button.primary{color:#17191d}}
+</style>
+</head>
+<body>
+<main>
+  <div class="panel">
+    <h1>文献ノートへの書き出し</h1>
+    <small>JSONバックアップを読み込み、Notionの「哲学文献ノート」に取り込むためのCSV（1冊1行）と、各ページの本文に貼るMarkdown（1冊ずつ）を作ります。ファイルはこの端末の中だけで処理し、どこにも送りません（通信はContent-Security-Policyで禁止）。<a href="./">メモに戻る</a></small>
+    <label for="file">JSONバックアップ</label>
+    <input type="file" id="file" accept=".json,application/json">
+    <label class="check"><input type="checkbox" id="onlyPriority">精読候補を含む本だけ</label>
+    <p id="msg" class="muted" role="status" aria-live="polite"></p>
+  </div>
+  <div id="out" hidden>
+    <div class="panel">
+      <h2>1. CSV（1冊1行）</h2>
+      <small>Notionの「哲学文献ノート」を開き、右上の「…」→「CSVを統合」（Merge with CSV）で取り込みます。種別・分野・原著年・重要度・関連理論は空欄です。取り込んだあとNotionで埋めてください。</small>
+      <table><thead><tr><th>文献名</th><th>著者</th><th>版・訳者</th><th>メモ</th><th>再読</th></tr></thead><tbody id="preview"></tbody></table>
+      <p><button class="primary" id="csv">CSVを保存</button></p>
+    </div>
+    <div class="panel">
+      <h2>2. 本文用Markdown（1冊ずつ）</h2>
+      <small>取り込んだ各ページを開き、本文に貼ります。メモの「著者の主張」「引用」は著者側、「疑問・批判」は自分の解釈として分けて出します（研究OSの原則に合わせた並び）。</small>
+      <div id="bodies"></div>
+    </div>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const str = x => typeof x === 'string' ? x.trim() : '';
+const COLUMNS = ['文献名', '著者', '版・訳者', '対象範囲', '読書状態', '階層', '再読', '要旨'];
+
+// CSVの1マス。表計算ソフトで式として解釈されないよう、=,+,-,@ で始まる値には ' を前置する
+function csvCell(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function ymd(iso) { const t = Date.parse(iso); return isNaN(t) ? '' : new Date(t + 9 * 3600e3).toISOString().slice(0, 10); }
+function shortId(id) { return str(id).replace(/-/g, '').slice(0, 8); }
+function el(tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+
+// アプリ本体と同じく、書名・著者・訳者・版で本を区別する
+function groupBooks(notes) {
+  const m = new Map();
+  for (const n of notes) {
+    const k = [n.book, n.author, n.translator, n.edition].map(str).join('\u0000');
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(n);
+  }
+  return [...m.values()].sort((a, b) => str(a[0].book).localeCompare(str(b[0].book), 'ja'));
+}
+function bookRow(list) {
+  const h = list[0];
+  const tr = str(h.translator), ed = str(h.edition);
+  const pages = [...new Set(list.map(n => [str(n.volume), str(n.page)].filter(Boolean).join(' ')).filter(Boolean))];
+  return {
+    '文献名': str(h.book),
+    '著者': str(h.author),
+    '版・訳者': [ed, tr && tr + ' 訳'].filter(Boolean).join(' / '),
+    '対象範囲': pages.join('、'),
+    '読書状態': '点検読書',
+    '階層': '点検',
+    '再読': list.some(n => n.priority === true) ? 'Yes' : 'No',
+    '要旨': [...new Set(list.map(n => str(n.topic)).filter(Boolean))].join(' / '),
+  };
+}
+function bookMarkdown(list) {
+  const sorted = [...list].sort((a, b) => str(a.volume).localeCompare(str(b.volume), 'ja') || str(a.created).localeCompare(str(b.created)));
+  let s = '## 点検読書メモ（Biblioscope、' + sorted.length + '件）\n\n';
+  for (const n of sorted) {
+    const title = [str(n.volume), str(n.page), str(n.topic)].filter(Boolean).join(' · ') || '（箇所未記入）';
+    s += '### ' + title + (n.priority === true ? ' ★精読候補' : '') + '\n\n';
+    s += '`ID ' + shortId(n.id) + '` · ' + (ymd(n.created) || '日付不明') + '\n\n';
+    const author = [['著者の主張', n.claim], ['引用', n.quote], ['重要概念', n.concept]].filter(([, v]) => str(v));
+    const mine = [['疑問・批判（自分の解釈）', n.question], ['研究接続', n.connection]].filter(([, v]) => str(v));
+    for (const [label, v] of [...author, ...mine]) {
+      const body = label === '引用' ? str(v).split('\n').map(l => '> ' + l).join('\n') : str(v);
+      s += '**' + label + '**\n\n' + body + '\n\n';
+    }
+  }
+  return s;
+}
+let data = null, books = [];
+function render() {
+  if (!data) return;
+  const notes = data.notes.filter(n => n && typeof n === 'object' && str(n.book));
+  books = groupBooks(notes).filter(l => !$('onlyPriority').checked || l.some(n => n.priority === true));
+  const pv = $('preview'), bd = $('bodies');
+  pv.replaceChildren(); bd.replaceChildren();
+  for (const list of books) {
+    const r = bookRow(list), tr = el('tr');
+    for (const v of [r['文献名'], r['著者'], r['版・訳者'], list.length + '件', r['再読'] === 'Yes' ? '✓' : '']) tr.append(el('td', v));
+    pv.append(tr);
+    bd.append(el('h3', r['文献名'] + (r['版・訳者'] ? '（' + r['版・訳者'] + '）' : '')));
+    const ta = el('textarea'); ta.readOnly = true; ta.value = bookMarkdown(list); ta.setAttribute('aria-label', r['文献名'] + 'の本文用Markdown');
+    const btn = el('button', 'コピー');
+    btn.onclick = async () => {
+      try { await navigator.clipboard.writeText(ta.value); btn.textContent = 'コピーしました'; }
+      catch (e) { ta.select(); btn.textContent = '選択しました（長押しでコピー）'; }
+    };
+    bd.append(ta, btn);
+  }
+  $('msg').textContent = books.length + '冊（メモ ' + books.reduce((a, l) => a + l.length, 0) + '件）を書き出せます';
+  $('out').hidden = !books.length;
+}
+function toCsv() {
+  const lines = [COLUMNS.join(',')];
+  for (const list of books) { const r = bookRow(list); lines.push(COLUMNS.map(c => csvCell(r[c])).join(',')); }
+  return lines.join('\r\n') + '\r\n';
+}
+$('csv').onclick = () => {
+  const u = URL.createObjectURL(new Blob(['\uFEFF' + toCsv()], {type: 'text/csv;charset=utf-8'}));
+  const a = el('a'); a.href = u; a.download = 'bunken-note-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+};
+$('file').onchange = async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  try {
+    const d = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
+    if ((d.version !== 1 && d.version !== 2) || !Array.isArray(d.notes)) throw Error();
+    data = d; render();
+    if (!books.length) $('msg').textContent = '書き出せるメモがありません';
+  } catch (e) {
+    data = null; $('out').hidden = true;
+    $('msg').textContent = 'JSONを読めませんでした。Biblioscopeの「JSONバックアップ」で出したファイルを選んでください';
+  }
+};
+$('onlyPriority').onchange = render;
+</script>
+</body>
+</html>

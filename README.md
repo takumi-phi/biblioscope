@@ -32,6 +32,7 @@ node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 node tests/presets.js   # 本のプリセット登録
 node tests/sync.js      # iPhoneとiPadをJSONで往復同期
 node tests/stats.js     # 集計ページ
+node tests/export.js    # 文献ノートへの書き出し
 node tests/search.js    # 書名検索（Google Booksは模擬応答。実際には通信しない）
 ```
 
@@ -62,6 +63,10 @@ node tests/search.js    # 書名検索（Google Booksは模擬応答。実際に
 ## 集計ページ（Phase 1用）
 
 `stats.html`（公開URLでは https://takumi-phi.github.io/biblioscope/stats.html ）でJSONバックアップを読み込むと、期間中のメモの件数、メモがある日、日ごとの件数（日本時間）、欄ごとの記入率、本ごとの件数を表示します。ファイルは端末の中だけで読み、通信はCSPで禁止しています。メモの本文は表示しません。記録率の分母（読書した日）は日誌から数えます。
+
+## 文献ノートへの書き出し（Phase 2の試作）
+
+`export.html` でJSONバックアップを読み込むと、Notionの「哲学文献ノート」用のCSV（1冊1行：文献名・著者・版・訳者・対象範囲・読書状態＝点検読書・階層＝点検・再読・要旨）と、各ページの本文に貼るMarkdown（1冊ずつ、著者側の記述→自分の解釈の順）を作ります。端末内で処理し、通信しません。CSVはNotionのデータベースの「CSVを統合」で取り込みます。
 
 ## iPhoneとiPadの両方で使う
 
