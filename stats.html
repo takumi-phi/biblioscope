@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioscope | 集計</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f6;--panel:#fff;--fg:#20242b;--muted:#606976;--line:#dce0e4;--accent:#a64a24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}
+small,.muted{color:var(--muted)}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input[type=date],input[type=file]{font:inherit;font-size:16px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.big{font-size:22px;font-weight:700}
+.row{display:flex;gap:16px;flex-wrap:wrap}
+.row>div{flex:1;min-width:140px}
+a{color:var(--accent)}
+@media(prefers-color-scheme:dark){:root{--bg:#17191d;--panel:#22252a;--fg:#e9e9eb;--muted:#aab1bd;--line:#42464e;--accent:#de875e}}
+</style>
+</head>
+<body>
+<main>
+  <div class="panel">
+    <h1>Biblioscope 集計</h1>
+    <small>JSONバックアップを読み込み、期間中の件数と欄ごとの記入率を出します。ファイルはこの端末の中だけで読み、どこにも送りません（通信はContent-Security-Policyで禁止）。メモの本文は表示しません。<a href="./">メモに戻る</a></small>
+    <div class="row">
+      <div><label for="from">開始日</label><input type="date" id="from" value="2026-12-17"></div>
+      <div><label for="to">終了日</label><input type="date" id="to" value="2026-12-30"></div>
+    </div>
+    <label for="file">JSONバックアップ（iPhoneとiPadの同期後のもの）</label>
+    <input type="file" id="file" accept=".json,application/json">
+    <p id="msg" class="muted" role="status" aria-live="polite"></p>
+  </div>
+  <div id="out" hidden>
+    <div class="panel">
+      <h2>概要</h2>
+      <div class="row">
+        <div><small>期間中のメモ</small><div class="big" id="total"></div></div>
+        <div><small>メモがある日</small><div class="big" id="days"></div></div>
+        <div><small>1日あたり（メモがある日）</small><div class="big" id="perDay"></div></div>
+        <div><small>精読候補</small><div class="big" id="prio"></div></div>
+      </div>
+      <small>記録率は「メモがある日 ÷ 読書した日（日誌の○）」で出します。読書した日の数は日誌から数えてください。</small>
+    </div>
+    <div class="panel"><h2>日ごとの件数（日本時間）</h2><table><thead><tr><th>日付</th><th class="n">件数</th><th>本</th></tr></thead><tbody id="byDay"></tbody></table></div>
+    <div class="panel"><h2>欄ごとの記入率</h2><small>2週間で一度も使われなかった欄は、項目を減らす候補です。</small><table><thead><tr><th>欄</th><th class="n">記入</th><th class="n">率</th></tr></thead><tbody id="byField"></tbody></table></div>
+    <div class="panel"><h2>本ごとの件数</h2><table><thead><tr><th>書名</th><th class="n">件数</th><th class="n">精読候補</th></tr></thead><tbody id="byBook"></tbody></table></div>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const FIELDS = [['author','著者'],['translator','訳者'],['edition','版'],['volume','巻'],['page','ページ・章'],['topic','主題'],['claim','著者の主張'],['quote','引用'],['concept','重要概念'],['question','疑問・批判'],['connection','研究接続']];
+const W = '日月火水木金土';
+// 日本時間の日付（YYYY-MM-DD）
+function jstDate(iso) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return null;
+  return new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
+}
+function cell(tr, text, cls) { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); }
+function row(tbody, cells) { const tr = document.createElement('tr'); for (const [t, c] of cells) cell(tr, t, c); tbody.append(tr); }
+function daysBetween(a, b) {
+  const out = [];
+  for (let t = Date.parse(a + 'T00:00:00Z'); t <= Date.parse(b + 'T00:00:00Z'); t += 86400e3) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+let data = null;
+function compute() {
+  if (!data) return;
+  const from = $('from').value, to = $('to').value;
+  if (!from || !to || from > to) { $('msg').textContent = '開始日と終了日を確かめてください'; $('out').hidden = true; return; }
+  const str = x => typeof x === 'string' ? x.trim() : '';
+  const notes = data.notes.filter(n => n && typeof n === 'object').map(n => ({...n, day: jstDate(n.created)}))
+    .filter(n => n.day && n.day >= from && n.day <= to);
+  const days = daysBetween(from, to);
+  const byDay = new Map(days.map(d => [d, []]));
+  for (const n of notes) byDay.get(n.day).push(n);
+  const withNotes = days.filter(d => byDay.get(d).length).length;
+  $('total').textContent = notes.length + '件';
+  $('days').textContent = withNotes + '日 / ' + days.length + '日';
+  $('perDay').textContent = withNotes ? (notes.length / withNotes).toFixed(1) + '件' : '—';
+  $('prio').textContent = notes.filter(n => n.priority === true).length + '件';
+  const tb = $('byDay'); tb.replaceChildren();
+  for (const d of days) {
+    const l = byDay.get(d), wd = W[new Date(d + 'T00:00:00Z').getUTCDay()];
+    row(tb, [[d.slice(5).replace('-', '/') + '（' + wd + '）'], [String(l.length), 'n'], [[...new Set(l.map(n => str(n.book)))].join('、')]]);
+  }
+  const tf = $('byField'); tf.replaceChildren();
+  for (const [k, label] of FIELDS) {
+    const c = notes.filter(n => str(n[k])).length;
+    row(tf, [[label], [c + '件', 'n'], [notes.length ? Math.round(c / notes.length * 100) + '%' : '—', 'n']]);
+  }
+  const books = new Map();
+  for (const n of notes) { const b = str(n.book) || '（書名なし）', v = books.get(b) || [0, 0]; v[0]++; if (n.priority === true) v[1]++; books.set(b, v); }
+  const tk = $('byBook'); tk.replaceChildren();
+  for (const [b, [c, p]] of [...books].sort((x, y) => y[1][0] - x[1][0])) row(tk, [[b], [String(c), 'n'], [String(p), 'n']]);
+  $('msg').textContent = 'JSONの全' + data.notes.length + '件のうち、期間中に作成した' + notes.length + '件を集計しました';
+  $('out').hidden = false;
+}
+$('file').onchange = async () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  try {
+    const d = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
+    if ((d.version !== 1 && d.version !== 2) || !Array.isArray(d.notes)) throw Error();
+    data = d; compute();
+  } catch (e) {
+    data = null; $('out').hidden = true;
+    $('msg').textContent = 'JSONを読めませんでした。Biblioscopeの「JSONバックアップ」で出したファイルを選んでください';
+  }
+};
+$('from').onchange = compute; $('to').onchange = compute;
+</script>
+</body>
+</html>

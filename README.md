@@ -31,6 +31,7 @@ node tests/smoke.js     # Playwright と Chromium が必要
 node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 node tests/presets.js   # 本のプリセット登録
 node tests/sync.js      # iPhoneとiPadをJSONで往復同期
+node tests/stats.js     # 集計ページ
 node tests/search.js    # 書名検索（Google Booksは模擬応答。実際には通信しない）
 ```
 
@@ -57,6 +58,10 @@ node tests/search.js    # 書名検索（Google Booksは模擬応答。実際に
 - 送るのは書名（と、設定していればAPIキー）だけ。メモの本文は送りません。押さない限り通信しません。
 - Google Books は訳者を著者と区別しないため、訳者が著者欄に入ることがあります。
 - 使うには Google Books API の無料キーが必要です（キーなしの利用枠は全利用者で共有のため、すぐ上限になります）。Google Cloud で Books API の無料キーを作り、「書名検索の設定」に入れてください。iPhoneとiPadではそれぞれ設定します。キーは「HTTPリファラー：takumi-phi.github.io/*」と「Books API のみ」に制限してください。
+
+## 集計ページ（Phase 1用）
+
+`stats.html`（公開URLでは https://takumi-phi.github.io/biblioscope/stats.html ）でJSONバックアップを読み込むと、期間中のメモの件数、メモがある日、日ごとの件数（日本時間）、欄ごとの記入率、本ごとの件数を表示します。ファイルは端末の中だけで読み、通信はCSPで禁止しています。メモの本文は表示しません。記録率の分母（読書した日）は日誌から数えます。
 
 ## iPhoneとiPadの両方で使う
 

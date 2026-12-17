@@ -1,6 +1,6 @@
 // すべての試験を順に実行する: node tests/all.js （要 Playwright + Chromium）
 const {spawnSync} = require('child_process'), path = require('path');
-const files = ['smoke', 'restore', 'presets', 'sync', 'search'];
+const files = ['smoke', 'restore', 'presets', 'sync', 'search', 'stats'];
 let failed = [];
 for (const f of files) {
   const r = spawnSync(process.execPath, [path.join(__dirname, f + '.js')], {encoding: 'utf8'});
