@@ -25,8 +25,11 @@ Inspectional Reading Support System（点検読書メモ）
 
 ## 確認方法
 
+PRを出すと、GitHub Actions（`.github/workflows/test.yml`）が全試験を自動で実行します。手元で実行する場合：
+
 ```
-node tests/all.js       # 以下をすべて実行して結果を一覧
+npm install && npx playwright install chromium   # 初回のみ
+npm test                # = node tests/all.js。以下をすべて実行して結果を一覧
 node tests/smoke.js     # Playwright と Chromium が必要
 node tests/restore.js   # 空からのJSON復元・iPhone幅の表示
 node tests/presets.js   # 本のプリセット登録

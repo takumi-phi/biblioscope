@@ -1,0 +1,11 @@
+{
+  "name": "biblioscope",
+  "private": true,
+  "description": "点検読書メモ（index.html 単体で動く）。このファイルは試験用の依存だけを記す。",
+  "scripts": {
+    "test": "node tests/all.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
